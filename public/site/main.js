@@ -7,7 +7,7 @@
 
   /* ---------------- Language (Spanish is the markup; English lives here) ---------------- */
   const EN = {
-    'nav.process': 'How we work', 'nav.tech': 'Technology', 'nav.services': 'Services', 'nav.coverage': 'Coverage', 'nav.portal': 'Portal', 'nav.cta': "Let's talk",
+    'nav.process': 'How we work', 'nav.tech': 'Technology', 'nav.services': 'Services', 'nav.coverage': 'Coverage', 'nav.portal': 'Portal', 'nav.demo': 'Demo Selector', 'nav.cta': "Let's talk",
     'hero.eyebrow': 'Industrial cafeterias · Northern Mexico',
     'hero.t1': 'Fuel for', 'hero.t2': 'every shift.',
     'hero.sub': "We run industrial cafeterias for Mexico's most demanding plants. Nutritionist-designed menus, certified food safety and an operation you can see in real time.",

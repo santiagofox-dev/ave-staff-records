@@ -1,5 +1,5 @@
 {
-const LOGO = '/logo.png';
+const LOGO = 'logo.png';
 const DAYS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 // Base 7-day menu (Opciones del menú, formato cotización Ford). '' = that component is not served that day.

@@ -99,14 +99,10 @@ app.use((req, res, next) => {
   if (PROD) res.set('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
-/* demoselector.gpoave.com: public demo of the clients' monthly menu selector (static, client side only, no data) */
+/* gpoave.com/demoselector: public demo of the clients' monthly menu selector (static, client side only, no data) */
 const DEMO_SEL_DIR = path.join(__dirname, 'public', 'demoselector');
-const demoSel = express.static(DEMO_SEL_DIR, { index: 'index.html', maxAge: '10m' });
-app.use((req, res, next) => {
-  if (!/^demoselector\./i.test(req.hostname || '')) return next();
-  res.set('X-Robots-Tag', 'noindex');
-  demoSel(req, res, () => res.redirect(302, '/'));
-});
+app.use((req, res, next) => /^demoselector\./i.test(req.hostname || '') ? res.redirect(301, 'https://gpoave.com/demoselector/') : next());
+app.use('/demoselector', (req, res, next) => { res.set('X-Robots-Tag', 'noindex'); next(); }, express.static(DEMO_SEL_DIR, { index: 'index.html', maxAge: '10m' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieSession({
   name: 'ave_s', keys: [SESSION_SECRET], maxAge: 12 * 60 * 60 * 1000,
