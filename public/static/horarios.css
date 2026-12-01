@@ -1,0 +1,28 @@
+.topbtns{display:flex;gap:8px;flex-wrap:wrap}
+.hgrid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;margin-top:18px;align-items:start}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--surface)}
+.card h2{margin:0 0 10px;font-size:20px}
+.ranges{width:100%;border-collapse:collapse}
+.ranges td{padding:7px 4px;border-bottom:1px solid var(--line)}
+.ranges td:last-child{text-align:right;white-space:nowrap}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;border:1px solid #0002}
+.t-des{background:#fff1d6}.t-com{background:#e3f1e8}.t-cen{background:#e4ecf8}.t-col{background:#f1e6f7}.t-tt{background:#ededed}.t-out{background:#fbe1de}
+.small{font-size:13px}
+.hdrop{display:block;border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;cursor:pointer}
+.hdrop.over,.hdrop:hover{border-color:var(--accent)}
+.hdrop input{position:absolute;opacity:0;width:1px;height:1px}
+.hrow{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.res{margin-top:16px;display:grid;gap:12px}
+.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:8px}
+.tot div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.tot b{display:block;font-size:24px;font-family:var(--f-display)}
+.tot span{font-size:13px;color:var(--muted)}
+.scroll{overflow-x:auto}
+.res table.sh{border-collapse:collapse;width:100%;font-size:14px}
+.res table.sh th,.res table.sh td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.res table.sh th:first-child,.res table.sh td:first-child{text-align:left}
+.warnmsg{background:var(--warn-bg,#fcefd5);color:var(--warn,#9a6410);border-radius:8px;padding:8px 12px}
+.errmsg{background:#fbe1de;color:#b42318;border-radius:8px;padding:8px 12px}
+@media(max-width:760px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+a.btn{text-decoration:none;color:var(--ink,inherit);display:inline-block}
+a.btn.primary{color:var(--accent-ink)}
