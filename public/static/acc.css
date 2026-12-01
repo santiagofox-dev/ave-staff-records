@@ -251,3 +251,4 @@ tr.drop td{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-sh
 .split-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-top:8px}
 .split-foot .bad{color:var(--bad);font-weight:700} .split-foot .ok{color:var(--ok);font-weight:700}
 .rolechecks{display:flex;flex-wrap:wrap;gap:6px 18px}.rolechecks .check{display:flex;gap:6px;align-items:center;font-weight:400}
+.foodprev{display:grid;gap:8px}.stack textarea{width:100%;font:14px/1.4 var(--f-mono,monospace);border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface);color:var(--fg)}

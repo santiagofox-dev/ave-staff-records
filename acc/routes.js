@@ -139,6 +139,12 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
     return { ok: true, cat };
   }));
   app.post('/api/acc/docs/budget-cat', W(req => { const b = req.body || {}; if (b.cat && !BUD.CAT_LABEL[b.cat]) throw httpErr(400, 'Concepto no válido.'); return { updated: books.undoable(n => `${n === 1 ? '1 factura' : n + ' facturas'} → ${b.cat ? BUD.CAT_LABEL[b.cat] : 'concepto del proveedor'}`, who(req), () => books.setDocBudgetCat(b.ids, b.cat || null, who(req), String(b.reason || '').slice(0, 200), k => BUD.CAT_LABEL[k] || k)) }; }));
+  /* food purchase budget per plant, pasted from the Friday message */
+  const FOOD = require('./food');
+  const todayCJ = () => new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10);
+  app.post('/api/acc/budget/food/preview', R(req => FOOD.parse((req.body || {}).text, todayCJ())));
+  app.put('/api/acc/budget/food', W(req => { const b = req.body || {}; const week = /^\d{4}-\d{2}-\d{2}$/.test(b.week || '') ? BUD.mondayOf(b.week) : null; const r = books.undoable(r => `Presupuesto de comida semana ${r.weekNo || r.week}`, who(req), () => FOOD.save(books, b.text, who(req), todayCJ(), week)); return BUD.report(books, r.week); }));
+  app.delete('/api/acc/budget/food/:week', W(req => { books.undoable('Borrar presupuesto de comida', who(req), () => FOOD.remove(books, req.params.week, who(req))); return { ok: true }; }));
   app.get('/api/acc/budget/available', R(req => BUD.availableFor(books, req.query.partner, req.query.date)));
   app.get('/api/acc/plant-spend', R(req => books.plantSpend(req.query.from || '', req.query.to || '')));
   app.post('/api/acc/docs/:id/erase', W(req => books.eraseDoc(req.params.id, who(req))));

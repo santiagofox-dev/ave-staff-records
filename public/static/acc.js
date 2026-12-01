@@ -1109,6 +1109,34 @@
       budState.edit ? h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await act(() => put('/api/acc/budget', { week: wk, amounts: editAmts }), 'Presupuesto guardado para la semana del ' + fdm(wk) + '.')) { budState.edit = false; render(); } } }, 'Guardar presupuesto') : null,
       h('button', { class: 'btn', type: 'button', onclick: () => { budState.edit = !budState.edit; render(); } }, budState.edit ? 'Cancelar' : 'Editar presupuesto'),
       budState.edit ? null : h('button', { class: 'btn', type: 'button', onclick: addSpend }, 'Agregar gasto (nómina, IMSS…)')] : null;
+    const fmtN = n => Math.round(n).toLocaleString('es-MX');
+    const pasteFood = async () => {
+      const v = { text: '' }; const prev = h('div', { class: 'foodprev' });
+      const ta = h('textarea', { rows: 14, placeholder: 'Pega aquí el mensaje del viernes, por ejemplo:\nSemana 49\nTijuana 36,948\nJabil B3\nTradicional 207,101\nGrill 57,305\nMtc desayuno 32,308', oninput: e => { v.text = e.target.value; } });
+      const review = async () => {
+        clear(prev); if (!v.text.trim()) return;
+        try {
+          const p = await post('/api/acc/budget/food/preview', { text: v.text });
+          add(prev, [h('div', { class: 'msg info' }, `Semana ${p.weekNo || '(sin número: la siguiente)'} · del ${fdm(p.week)} · ${p.plants.length} plantas · total ${money(p.plants.reduce((a, x) => a + x.total, 0))}`),
+            h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Total'))),
+              h('tbody', {}, p.plants.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name), !PLANTS().flatMap(c => c.plants).includes(x.name) ? h('div', { class: 'muted small' }, 'No está en las plantas de Contabilidad') : null), h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')), h('td', { class: 'n' }, money(x.total))))))),
+            p.skipped.length ? h('div', { class: 'msg' }, 'No entendí estas líneas: ' + p.skipped.join(' / ')) : null]);
+        } catch (e) { add(prev, [h('div', { class: 'msg err' }, e.message)]); }
+      };
+      const body = h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Las plantas que no vengan en el mensaje se quedan con lo de la semana anterior.'), ta, h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: review }, 'Revisar')), prev);
+      if (await dialog('Presupuesto de comida (mensaje del viernes)', body, [{ label: 'Cancelar' }, { label: 'Guardar', primary: true, run: () => put('/api/acc/budget/food', { text: v.text }) }])) render();
+    };
+    const F = r.food || { rows: [], totals: {} };
+    const foodPanel = h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, 'Compras de comida por planta'), canEdit() ? h('button', { class: 'btn sm primary', type: 'button', onclick: pasteFood }, 'Pegar mensaje del viernes') : null),
+      h('p', { class: 'muted small' }, `Proteínas, verduras y abarrotes. ${F.own ? `Mensaje de la semana ${F.weekNo || ''} cargado para esta semana.` : F.rows.some(x => x.budget) ? 'Esta semana no se ha actualizado: se usa lo de la semana anterior.' : 'Aún no hay mensaje cargado.'} Pagado = pagos de la semana a proveedores de comida o a crédito, por la planta de cada factura.`),
+      F.rows.length ? h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, 'Pagado'), h('th', { class: 'n' }, 'Disponible'), h('th', { class: 'n' }, '%'))),
+        h('tbody', {}, F.rows.map(x => h('tr', {},
+          h('td', {}, h('b', {}, x.plant), x.carried && x.from ? h('div', { class: 'muted small' }, `igual que la semana ${x.weekNo || 'del ' + fdm(x.from)}`) : null, !x.inBooks ? h('div', { class: 'muted small' }, 'sin planta en Contabilidad') : null),
+          h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')),
+          h('td', { class: 'n' }, x.budget ? money(x.budget) : '—'), h('td', { class: 'n' }, money(x.spent)),
+          h('td', { class: 'n' + (x.available < 0 ? ' neg' : '') }, money(x.available)), h('td', { class: 'n' + (x.pct > 100 ? ' neg' : '') }, x.pct == null ? '' : x.pct + '%')))),
+        h('tfoot', {}, h('tr', {}, h('td', {}, h('b', {}, 'Total')), h('td', {}), h('td', { class: 'n' }, h('b', {}, money(F.totals.budget))), h('td', { class: 'n' }, h('b', {}, money(F.totals.spent))), h('td', { class: 'n' + (F.totals.available < 0 ? ' neg' : '') }, h('b', {}, money(F.totals.available))), h('td', {}))))) : null);
     const T = r.totals;
     return h('div', { class: 'stack' },
       phead('Presupuesto semanal', 'Tope de gasto por sucursal. Cada pago a proveedor cuenta en la sucursal de la planta de la factura y en el concepto del proveedor; nómina, IMSS y otros se capturan a mano. Una factura solo aparece aquí cuando ya está pagada, en la semana de la fecha del pago. Para corregir: abre un concepto y cambia el concepto o la planta de cada factura, o arrástrala a otro concepto u otra sucursal.', tools),
@@ -1127,6 +1155,7 @@
         h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Proveedor'), h('th', { class: 'n' }, 'Pagado'), h('th', {}, 'Concepto'))),
           h('tbody', {}, r.uncategorized.map(u => h('tr', {}, h('td', {}, u.name), h('td', { class: 'n' }, money(u.paid)),
             h('td', {}, canEdit() ? catSel(u.guess || '', { onchange: async e => { if (!e.target.value) return; if (await act(() => put(`/api/acc/partners/${u.partnerId}/budget-cat`, { cat: e.target.value }), 'Guardado.')) render(); } }) : '', u.guess ? h('span', { class: 'muted small' }, ' sugerido') : null))))))) : null,
+      foodPanel,
       h('div', { class: 'budgrid' }, r.sites.map(siteCard)),
       h('section', { class: 'panel' }, h('h2', {}, 'Gastos capturados a mano esta semana'),
         r.manual.length ? h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Fecha', 'Sucursal', 'Concepto', 'Nota', 'Por'].map(x => h('th', {}, x)), h('th', { class: 'n' }, 'Monto'), h('th', {}, ''))),

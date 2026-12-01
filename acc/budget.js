@@ -3,6 +3,7 @@
    Spending = supplier payments made that week (by the plant of each invoice paid and the supplier's category)
    + manual entries (nómina, IMSS, etc.). Facturas cargadas that week are shown next to it as what is coming. */
 const { randomBytes } = require('crypto');
+const FOOD = require('./food');
 
 const CATS = [
   ['comida', 'Proveedores comida'], ['refrescos', 'Proveedores refrescos'], ['otros', 'Proveedores otros'], ['credito', 'Proveedores a crédito'],
@@ -113,6 +114,8 @@ function report(books, weekIn) {
   const siteOfPartner = p => { const ss = [...new Set((p && p.plants || []).map(x => siteOfPlant[x]).filter(Boolean))]; return ss.length === 1 ? ss[0] : null; };
   const siteOfDoc = (d, p) => { const pl = books.plantOf(d); return pl ? siteOfPlant[pl] || 'otras' : siteOfPartner(p) || 'sin'; };
   const uncategorized = {};
+  const foodSpent = {}; // plant → paid this week to food suppliers (Proveedores comida / a crédito), for the per-plant food budget
+  const addFood = (plant, cat, amount, item) => { if (!plant || !FOOD.FOOD_CATS.includes(cat)) return; const f = foodSpent[plant] = foodSpent[plant] || { paid: 0, items: [] }; f.paid = r2(f.paid + amount); f.items.push(item); };
   // payments made this week
   for (const pay of books.db.payments) {
     if (pay.state !== 'posted' || pay.dir !== 'out' || pay.date < week || pay.date > end) continue;
@@ -126,6 +129,7 @@ function report(books, weekIn) {
       for (const part of parts) {
         const c = get(part.site, part.cat); c.paid = r2(c.paid + part.amount);
         c.items.push({ kind: 'pago', id: pay.id, number: pay.number, date: pay.date, partner: p ? p.name : '', partnerId: p ? p.id : null, doc: d ? `${d.serie || ''}${d.folio || ''}` || d.number : '', docId: d ? d.id : null, catOwn: !!(d && d.budgetCat), partnerCat: (p && p.budgetCat) || '', plant: part.plant, split: !!part.split, amount: r2(part.amount) });
+        addFood(part.plant, part.cat, part.amount, { date: pay.date, partner: p ? p.name : '', doc: d ? `${d.serie || ''}${d.folio || ''}` || d.number : '', docId: d ? d.id : null, cat: CAT_LABEL[part.cat], amount: r2(part.amount) });
         if (part.cat === 'sin' && p) { const u = uncategorized[p.id] = uncategorized[p.id] || { partnerId: p.id, name: p.name, paid: 0, guess: guessCat(p.name) }; u.paid = r2(u.paid + part.amount); }
       }
     }
@@ -154,7 +158,14 @@ function report(books, weekIn) {
     out.push({ id: s.id, name: s.name, plants: s.plants, rows, totals: { budget: r2(t.budget), spent: r2(t.spent), available: r2(t.budget - t.spent), pct: t.budget ? Math.round(t.spent / t.budget * 100) : null } });
   }
   const g = out.reduce((a, s) => ({ budget: a.budget + s.totals.budget, spent: a.spent + s.totals.spent }), { budget: 0, spent: 0 });
-  return { week, end, budgetFrom: from, sites: out, totals: { budget: r2(g.budget), spent: r2(g.spent), available: r2(g.budget - g.spent) },
+  // food purchases per plant (the Friday message): budget vs what was paid to food suppliers for that plant
+  const fw = FOOD.forWeek(books, week), known = new Set(books.plantNames ? books.plantNames() : []);
+  const foodRows = Object.entries(fw.plants).map(([plant, v]) => { const f = foodSpent[plant] || { paid: 0, items: [] }; return { plant, budget: v.total, lines: v.lines, from: v.from, weekNo: v.weekNo, carried: v.from !== week, inBooks: known.has(plant), spent: f.paid, available: r2(v.total - f.paid), pct: v.total ? Math.round(f.paid / v.total * 100) : null, items: f.items.sort((a, b) => a.date.localeCompare(b.date)) }; });
+  for (const [plant, f] of Object.entries(foodSpent)) if (!fw.plants[plant]) foodRows.push({ plant, budget: 0, lines: [], from: null, carried: false, inBooks: known.has(plant), spent: f.paid, available: r2(-f.paid), pct: null, items: f.items });
+  foodRows.sort((a, b) => (b.budget - a.budget) || a.plant.localeCompare(b.plant));
+  const food = { own: fw.own, weekNo: fw.weekNo, rows: foodRows, totals: { budget: r2(foodRows.reduce((a, x) => a + x.budget, 0)), spent: r2(foodRows.reduce((a, x) => a + x.spent, 0)) } };
+  food.totals.available = r2(food.totals.budget - food.totals.spent);
+  return { week, end, budgetFrom: from, food, sites: out, totals: { budget: r2(g.budget), spent: r2(g.spent), available: r2(g.budget - g.spent) },
     manual: manual.map(e => ({ ...e, label: CAT_LABEL[e.cat], siteName: (S.find(s => s.id === e.site) || {}).name || e.site })),
     uncategorized: Object.values(uncategorized).sort((a, b) => b.paid - a.paid),
     cats: CATS.map(([id, label]) => ({ id, label })), siteList: S.map(s => ({ id: s.id, name: s.name, plants: s.plants })) };
