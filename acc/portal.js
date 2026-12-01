@@ -22,7 +22,7 @@ const twoWords = () => { let a = pick(), b = pick(); while (b === a) b = pick();
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 64).toString('hex');
 
 module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret }) {
-  const upload = multer({ storage: multer.memoryStorage(), limits: { files: 12, fileSize: 15 * 1024 * 1024 } });
+  const upload = multer({ storage: multer.memoryStorage(), limits: { files: 21, fileSize: 15 * 1024 * 1024 } });
   const hits = new Map(), fails = new Map();
   const localToday = () => new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10); // Ciudad Juárez
   const PROD = process.env.NODE_ENV === 'production';
@@ -120,8 +120,8 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
   /* Confirm or dispute an invoice we already have. Confirming needs the delivery-receipt photo (sent now, or
      already attached when they uploaded it); multipart so the photo comes with the answer. */
   app.post('/api/portal/review', needVendor, (req, res, next) => {
-    upload.fields([{ name: 'recibo', maxCount: 4 }])(req, res, err => {
-      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'La foto pasa de 15 MB.' : 'No se pudo recibir la foto.' });
+    upload.fields([{ name: 'recibo', maxCount: 15 }])(req, res, err => {
+      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'La foto pasa de 15 MB.' : err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT' ? 'Son demasiadas fotos: hasta 15 por factura.' : 'No se pudo recibir la foto.' });
       try {
         const b = getBooks(), v = req.vendor, body = req.body || {};
         const ok = body.ok === true || body.ok === 'true', comment = body.comment, plant = body.plant;
@@ -158,8 +158,8 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
   app.post('/api/portal/upload', needVendor, (req, res, next) => {
     const v = req.vendor, now = Date.now(), list = (hits.get(v.id) || []).filter(t => now - t < 3600e3);
     if (list.length >= 40) return res.status(429).json({ error: 'Demasiadas cargas en la última hora. Intenta más tarde.' });
-    upload.fields([{ name: 'factura', maxCount: 6 }, { name: 'recibo', maxCount: 4 }])(req, res, async err => {
-      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Un archivo pasa de 15 MB.' : 'No se pudieron recibir los archivos.' });
+    upload.fields([{ name: 'factura', maxCount: 6 }, { name: 'recibo', maxCount: 15 }])(req, res, async err => {
+      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Un archivo pasa de 15 MB.' : err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT' ? 'Son demasiados archivos: hasta 6 de factura y 15 fotos del recibo.' : 'No se pudieron recibir los archivos.' });
       try {
         const raw = String((req.body || {}).plant || '').trim(), allowed = plantsFor(getBooks());
         const plantName = allowed.find(x => x === raw) || PLANTS[raw.toUpperCase()] && allowed.includes(PLANTS[raw.toUpperCase()]) && PLANTS[raw.toUpperCase()] || (allowed.length === 1 ? allowed[0] : '');
@@ -175,10 +175,10 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
         const created = out.created.map(c => b.doc(c.id)).filter(Boolean);
         const at = new Date().toISOString(), recv = localToday();
         for (const d of created) {
-          for (const f of recs) {
+          recs.forEach((f, i) => {
             const ext = (path.extname(name(f)) || ('.' + (f.mimetype.split('/')[1] || 'jpg'))).toLowerCase();
-            d.files.push({ ...storeFile(b, `Recibo de entrega${ext}`, f.buffer), kind: 'img', receipt: true });
-          }
+            d.files.push({ ...storeFile(b, `Recibo de entrega${recs.length > 1 ? ' ' + (i + 1) : ''}${ext}`, f.buffer), kind: 'img', receipt: true });
+          });
           d.portal = { at, ip: req.ip }; d.plant = plantName;
           d.received = recv; d.due = b.defaultDue(d);
           d.ref = d.ref || plantName;

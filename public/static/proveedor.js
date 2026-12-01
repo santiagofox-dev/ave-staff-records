@@ -51,22 +51,53 @@
   async function logout() { try { await api('POST', '/api/portal/logout'); } catch (e) {} $('#lgPw').value = ''; showLogin(); }
   $('#logout').addEventListener('click', logout);
 
+  /* Receipt photos: up to 15 per factura (some suppliers deliver several times before invoicing). Each pick adds
+     to the list, each photo can be removed, and big photos are shrunk on the phone before sending. */
+  const MAX_PHOTOS = 15;
+  function photoPicker(input, label, thumbs, emptyText, onChange) {
+    let list = [];
+    const draw = () => {
+      thumbs.replaceChildren(...list.map((f, i) => {
+        const img = h('img', { alt: `Foto ${i + 1} del recibo` }); const r = new FileReader(); r.onload = () => { img.src = r.result; }; r.readAsDataURL(f);
+        const x = h('button', { type: 'button', class: 'pv-x', 'aria-label': `Quitar foto ${i + 1}` }, '×');
+        x.addEventListener('click', () => { list.splice(i, 1); draw(); onChange(); });
+        return h('div', { class: 'pv-th' }, img, x);
+      }));
+      label.classList.toggle('ok', list.length > 0);
+      label.firstChild.textContent = list.length ? (list.length >= MAX_PHOTOS ? `${list.length} fotos (máximo)` : `${list.length} de ${MAX_PHOTOS} fotos · agregar otra`) : emptyText;
+    };
+    input.addEventListener('change', () => {
+      const add = [...input.files], room = MAX_PHOTOS - list.length;
+      list = list.concat(add.slice(0, Math.max(0, room)));
+      input.value = '';
+      draw(); onChange(add.length > room ? `Solo caben ${MAX_PHOTOS} fotos por factura.` : '');
+    });
+    return { files: () => list.slice(), clear: () => { list = []; draw(); } };
+  }
+  /* shrink a photo to at most 2000 px (JPEG) so 15 photos upload quickly on a phone; keeps the original if it can't */
+  async function shrink(f) {
+    if (!/^image\//.test(f.type) || f.size < 700 * 1024 || typeof createImageBitmap !== 'function') return f;
+    try {
+      const bmp = await createImageBitmap(f), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+      return blob && blob.size < f.size ? new File([blob], (f.name || 'recibo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
+    } catch (e) { return f; }
+  }
   const fact = $('#fact'), rec = $('#rec');
+  const recPick = photoPicker(rec, $('#recTxt').parentElement, $('#thumbs'), 'Tomar o elegir foto', msg => { refresh(); if (msg) $('#err').textContent = msg; });
   const plant = () => (document.querySelector('input[name=plant]:checked') || {}).value || '';
   function refresh() {
-    const fs = [...fact.files], rs = [...rec.files];
+    const fs = [...fact.files], rs = recPick.files();
     $('#factList').replaceChildren(...fs.map(f => h('li', {}, f.name)));
     $('#factTxt').textContent = fs.length ? `${fs.length} archivo${fs.length > 1 ? 's' : ''} · cambiar` : 'Elegir XML / PDF';
     $('#factTxt').parentElement.classList.toggle('ok', !!fs.length);
-    $('#recTxt').textContent = rs.length ? `${rs.length} foto${rs.length > 1 ? 's' : ''} · cambiar` : 'Tomar o elegir foto';
-    $('#recTxt').parentElement.classList.toggle('ok', !!rs.length);
-    const th = $('#thumbs'); th.replaceChildren();
-    for (const f of rs.slice(0, 4)) { const img = h('img', { alt: 'Foto del recibo' }); const r = new FileReader(); r.onload = () => { img.src = r.result; }; r.readAsDataURL(f); th.append(img); }
     $('#send').disabled = !(plant() && fs.length && rs.length);
     $('#send').textContent = plant() ? `Enviar factura para ${plant()}` : 'Enviar factura';
     $('#err').textContent = '';
   }
-  fact.addEventListener('change', refresh); rec.addEventListener('change', refresh);
+  fact.addEventListener('change', refresh);
   // plant buttons: every plant we serve, grouped by city
   function plantButtons(groups) {
     const box = document.querySelector('.pv-plants'), cur = plant(), all = groups.flatMap(g => g.plants);
@@ -81,11 +112,12 @@
     e.preventDefault();
     if (!plant()) { $('#err').textContent = 'Elige la planta de esta factura.'; return; }
     if (!fact.files.length) { $('#err').textContent = 'Falta la factura (XML o PDF).'; return; }
-    if (!rec.files.length) { $('#err').textContent = 'Falta la foto del recibo de entrega.'; return; }
+    if (!recPick.files().length) { $('#err').textContent = 'Falta la foto del recibo de entrega.'; return; }
+    const btn = $('#send'); btn.disabled = true; btn.textContent = 'Preparando fotos…';
     const body = new FormData(); body.append('plant', plant());
     for (const f of fact.files) body.append('factura', f, f.name);
-    for (const f of rec.files) body.append('recibo', f, f.name || 'recibo.jpg');
-    const btn = $('#send'); btn.disabled = true; btn.textContent = 'Enviando…';
+    for (const f of await Promise.all(recPick.files().map(shrink))) body.append('recibo', f, f.name || 'recibo.jpg');
+    btn.textContent = 'Enviando…';
     const done = $('#done');
     try {
       const j = await api('POST', '/api/portal/upload', body);
@@ -98,7 +130,7 @@
         j.pdfOnly ? h('div', {}, 'Recibimos el PDF sin XML: por favor súbenos también el XML.') : null,
         ...j.errors.map(x => h('div', {}, 'Aviso: ' + x)), ...j.skipped.map(x => h('div', {}, x)));
       done.hidden = false;
-      if (ok) { fact.value = ''; rec.value = ''; document.querySelectorAll('input[name=plant]').forEach(r => { r.checked = false; }); refresh(); }
+      if (ok) { fact.value = ''; rec.value = ''; recPick.clear(); document.querySelectorAll('input[name=plant]').forEach(r => { r.checked = false; }); refresh(); }
       await load(); done.hidden = false; done.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (err) { if (err.status === 401) return showLogin(err.message); $('#err').textContent = err.message; }
     finally { refresh(); }
@@ -116,20 +148,15 @@
     const err = h('div', { class: 'pv-err' }), why = h('textarea', { rows: '3', placeholder: 'Ej. el total es otro, la fecha no es esa, es para otra planta…' });
     why.hidden = true;
     const id = 'rv' + x.id;
-    const photo = h('input', { type: 'file', id, accept: 'image/*', capture: 'environment', multiple: 'multiple', class: 'pv-hidden' });
+    const photo = h('input', { type: 'file', id, accept: 'image/*', multiple: 'multiple', class: 'pv-hidden' });
     const thumbs = h('div', { class: 'pv-thumbs' });
     const pick = h('label', { class: 'pv-pick cam', for: id }, h('span', {}, 'Tomar o elegir foto del recibo'));
-    photo.addEventListener('change', () => {
-      thumbs.replaceChildren();
-      for (const f of [...photo.files].slice(0, 4)) { const img = h('img', { alt: 'Foto del recibo' }); const r = new FileReader(); r.onload = () => { img.src = r.result; }; r.readAsDataURL(f); thumbs.append(img); }
-      pick.classList.toggle('ok', photo.files.length > 0); pick.firstChild.textContent = photo.files.length ? `${photo.files.length} foto${photo.files.length > 1 ? 's' : ''} · cambiar` : 'Tomar o elegir foto del recibo';
-      err.textContent = '';
-    });
+    const pp = photoPicker(photo, pick, thumbs, 'Tomar o elegir foto del recibo', msg => { err.textContent = msg || ''; });
     const send = async (ok) => {
-      if (ok && !x.hasReceipt && !photo.files.length) { err.textContent = 'Falta la foto del recibo de entrega de esta factura.'; return; }
+      if (ok && !x.hasReceipt && !pp.files().length) { err.textContent = 'Falta la foto del recibo de entrega de esta factura.'; return; }
       if (!ok && !why.value.trim()) { err.textContent = 'Escribe qué no coincide.'; return; }
       const body = new FormData(); body.append('id', x.id); body.append('ok', ok ? 'true' : 'false'); body.append('plant', (x.review && x.review.plant) || mine || ''); body.append('comment', why.value);
-      for (const f of photo.files) body.append('recibo', f, f.name || 'recibo.jpg');
+      for (const f of await Promise.all(pp.files().map(shrink))) body.append('recibo', f, f.name || 'recibo.jpg');
       try {
         await api('POST', '/api/portal/review', body);
         card.replaceWith(ok ? h('div', { class: 'pv-done ok' }, h('b', {}, `Factura ${x.folio} confirmada.`), h('div', {}, '¡Gracias! Quedó marcada como correcta con su foto del recibo.')) : h('div', { class: 'pv-done bad' }, h('b', {}, `Reportaste una diferencia en la factura ${x.folio}.`), h('div', {}, 'Grupo AVE la va a revisar.')));
