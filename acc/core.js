@@ -681,6 +681,29 @@ class Books {
     this.log(user, 'eliminó', 'documento', d.id, d.number || `${d.serie || ''}${d.folio || ''}` || 'borrador');
     return d;
   }
+  /** A factura registered from its PDF alone on the wrong side (sale ↔ purchase): a new draft on the other side with the
+      same PDF, UUID and amount; the wrong one is erased (or deleted if it never was published). */
+  switchPdfSide(id, user) {
+    const d = this.doc(id);
+    if (!d) throw httpErr(404, 'No se encontró el documento.');
+    if (d.source !== 'pdf') throw httpErr(400, 'Solo se puede cambiar de lado una factura registrada solo con el PDF. Si tiene XML, el XML dice quién la emitió.');
+    if (d.state === 'erased' || d.state === 'cancelled') throw httpErr(400, 'Esta factura ya no está activa.');
+    if (this.paidOn(d).length) throw httpErr(400, 'Tiene pagos aplicados. Quítalos primero.');
+    const toSale = TYPES[d.type].side === 'ap', sign = TYPES[d.type].sign;
+    const type = toSale ? (sign < 0 ? 'out_refund' : 'out_invoice') : (sign < 0 ? 'in_refund' : 'in_invoice');
+    const files = d.files || [], uuid = d.uuid, was = d.number || 'borrador';
+    const lines = (d.lines || []).map(l => ({ ...l, account: toSale ? this.A.sales : this.A.expense }));
+    d.files = [];
+    if (d.number) this.eraseDoc(d.id, user); else this.deleteDraft(d.id, user);
+    const n = this.newDoc(type, { partnerId: d.partnerId || null, date: d.date, uuid, source: 'pdf', lines, files,
+      warnings: [`Movida ${toSale ? 'a Facturas a clientes' : 'a Facturas de proveedores'} desde ${was}. Se recibió solo el PDF: sube el XML para tener los importes exactos, o captura los conceptos a mano.`] }, user);
+    if (d.received) n.received = d.received;
+    n.due = this.defaultDue(n);
+    const p = this.partner(n.partnerId);
+    if (p) { if (toSale && !p.customer) p.customer = true; if (!toSale && !p.supplier) p.supplier = true; }
+    this.log(user, 'movió', 'documento', n.id, `${was} → ${toSale ? 'cliente' : 'proveedor'}`);
+    return n;
+  }
   /** Delete several facturas at once (same rules as one by one); returns which could not be deleted and why. */
   eraseDocs(ids, user, reason) {
     const done = [], failed = [];

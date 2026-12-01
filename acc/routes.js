@@ -167,6 +167,7 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
     return { updated: n };
   }));
 
+  app.post('/api/acc/docs/:id/switch-side', W(req => { const n = books.undoable('Cambiar factura de lado (cliente ↔ proveedor)', who(req), () => books.switchPdfSide(req.params.id, who(req))); return { id: n.id, type: n.type }; }));
   /* ---------- import ---------- */
   const upload = multer({ storage: multer.memoryStorage(), limits: { files: 80, fileSize: 60 * 1024 * 1024 } });
   app.post('/api/acc/import', (req, res, next) => {
@@ -175,7 +176,8 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
       if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Un archivo pasa de 60 MB.' : 'No se pudieron recibir los archivos.' });
       try {
         const files = (req.files || []).map(f => ({ name: Buffer.from(f.originalname, 'latin1').toString('utf8'), buf: f.buffer }));
-        const out = await importFiles(books, files, who(req), pdf);
+        const side = req.query.side === 'ar' || req.query.side === 'ap' ? req.query.side : '';
+        const out = await importFiles(books, files, who(req), pdf, { side });
         books.save();
         res.json(out);
       } catch (e) { next(e); }

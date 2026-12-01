@@ -184,7 +184,7 @@
     }));
     const bankTotal = d.banks.reduce((a, b) => a + b.balance, 0);
     return h('div', { class: 'stack' },
-      phead('Inicio', `${META.company.name} · RFC ${META.company.rfc}`, canEdit() ? [h('button', { class: 'btn primary', type: 'button', onclick: () => pickFiles() }, 'Carga masiva (ZIP / XML / PDF)')] : []),
+      phead('Inicio', `${META.company.name} · RFC ${META.company.rfc}`, canEdit() ? [h('button', { class: 'btn primary', type: 'button', onclick: () => { IMPORT_SIDE = ''; pickFiles(); } }, 'Carga masiva (ZIP / XML / PDF)')] : []),
       h('div', { class: 'kpis' },
         h('a', { class: 'kpi', href: '#/reportes/aging?side=ap' }, h('span', {}, 'Por pagar a proveedores'), h('b', {}, money(d.payable)), h('small', { class: d.payableOverdue > 0 ? 'bad' : '' }, d.payableOverdue > 0 ? `${money(d.payableOverdue)} vencido` : 'Nada vencido')),
         h('a', { class: 'kpi', href: '#/reportes/aging?side=ar' }, h('span', {}, 'Por cobrar a clientes'), h('b', {}, money(d.receivable)), h('small', { class: d.receivableOverdue > 0 ? 'bad' : '' }, d.receivableOverdue > 0 ? `${money(d.receivableOverdue)} vencido` : 'Nada vencido')),
@@ -303,6 +303,7 @@
     search.addEventListener('keydown', e => { if (e.key === 'Enter') { st.q = search.value; render(); } });
     const fromI = inp({ type: 'date', value: st.from, 'aria-label': 'Desde', onchange: e => { st.from = e.target.value; render(); } });
     const toI = inp({ type: 'date', value: st.to, 'aria-label': 'Hasta', onchange: e => { st.to = e.target.value; render(); } });
+    IMPORT_SIDE = side;
     const drop = canEdit() ? dropZone() : null;
     return h('div', { class: 'stack' },
       phead(side === 'ap' ? 'Facturas de proveedores' : 'Facturas a clientes', side === 'ap' ? 'Compras: facturas y notas de crédito que recibimos.' : 'Ventas: facturas y notas de crédito que emitimos.',
@@ -334,6 +335,7 @@
   filePick.addEventListener('change', () => importFiles([...filePick.files]));
   // Bulk load: any mix of ZIPs (each day's package), their Excel lists, loose XML/PDF. Each ZIP goes in its own
   // request together with the Excel that has the same name, so big daily packages load one at a time.
+  let IMPORT_SIDE = ''; // the list the upload was made from: a PDF alone lands on that side
   async function importFiles(files) {
     files = files.filter(f => /\.(xml|pdf|zip|xlsx)$/i.test(f.name));
     if (!files.length) return toast('Elige archivos XML, PDF, ZIP o el Excel del SAT.', true);
@@ -363,7 +365,7 @@
       const fd2 = new FormData(); g.files.forEach(f => fd2.append('files', f, f.name));
       const row = { label: g.label, created: 0, duplicates: 0, missing: 0, errors: 0 };
       try {
-        const r = await api('POST', '/api/acc/import', fd2);
+        const r = await api('POST', '/api/acc/import' + (IMPORT_SIDE ? '?side=' + IMPORT_SIDE : ''), fd2);
         for (const k of ['created', 'payments', 'duplicates', 'skipped', 'errors', 'attached']) total[k].push(...(r[k] || []));
         total.missing.push(...(r.missing || []));
         Object.assign(row, { created: (r.created || []).length, duplicates: (r.duplicates || []).length, missing: (r.missing || []).length, errors: (r.errors || []).length });
@@ -597,6 +599,12 @@
       actions.push(eraseBtn(d, side));
     }
     if (canEdit() && d.state === 'cancelled' && d.id) actions.push(eraseBtn(d, side));
+    if (canEdit() && d.id && d.source === 'pdf' && (d.state === 'draft' || d.state === 'posted')) actions.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
+      const to = side === 'ap' ? 'Facturas a clientes (venta)' : 'Facturas de proveedores (compra)';
+      if (!(await confirmDlg(`¿Mover a ${to}?`, `Esta factura se registró solo con su PDF y quedó del lado equivocado. Se crea un borrador en ${to} con el mismo PDF, UUID e importe${d.number ? `, y ${d.number} queda eliminada` : ''}. Revisa el borrador y publícalo.`, 'Mover'))) return;
+      const r = await act(() => post(`/api/acc/docs/${d.id}/switch-side`), 'Movida. Revisa el borrador.');
+      if (r) go('doc/' + r.id);
+    } }, side === 'ap' ? 'Es factura a cliente' : 'Es factura de proveedor'));
     if (canEdit() && d.state === 'cancelled' && d.id) actions.push(h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await act(() => post(`/api/acc/docs/${d.id}/draft`), 'Ahora es borrador.'); if (r) render(); } }, 'Reabrir como borrador'));
 
     const msgs = h('div', { class: 'msgs' },

@@ -128,7 +128,15 @@ async function importFiles(books, files, user, pdf, opts = {}) {
     }
 
     // I / E
-    const existing = books.db.docs.find(d => d.uuid === c.uuid && d.state !== 'cancelled');
+    let existing = books.db.docs.find(d => d.uuid === c.uuid && d.state !== 'cancelled' && d.state !== 'erased');
+    // a factura registered earlier from its PDF alone: the XML replaces it (right side, exact amounts), keeping its files
+    let carry = null;
+    if (existing && existing.source === 'pdf' && !books.paidOn(existing).length && !(existing.number && books.locked(existing.date))) {
+      carry = { files: existing.files || [], plant: existing.plant, noPlant: existing.noPlant, budgetCat: existing.budgetCat, splits: existing.splits, received: existing.received, was: existing.number || 'borrador' };
+      existing.files = []; // keep the files: they move to the new record
+      if (existing.number) books.eraseDoc(existing.id, user); else books.deleteDraft(existing.id, user);
+      existing = null;
+    }
     if (existing) { res.duplicates.push({ file: f.name, uuid: c.uuid, number: existing.number || 'borrador' }); byUuid[c.uuid] = existing; xmlBase[base(f.name)] = existing; continue; }
     const type = incoming ? (c.tipo === 'E' ? 'in_refund' : 'in_invoice') : (c.tipo === 'E' ? 'out_refund' : 'out_invoice');
     if (!vendorOk(incoming, other.rfc, f.name)) continue;
@@ -155,6 +163,13 @@ async function importFiles(books, files, user, pdf, opts = {}) {
       files: [storeFile(books, f.name, f.buf)],
     }, user);
     d.total = c.total; books.computeDoc(d);
+    if (carry) {
+      d.files.push(...carry.files.filter(x => !d.files.some(y => y.sha === x.sha)));
+      if (incoming) { if (carry.plant) d.plant = carry.plant; if (carry.noPlant) d.noPlant = true; if (carry.budgetCat) d.budgetCat = carry.budgetCat; if (carry.splits) d.splits = carry.splits; }
+      if (carry.received) d.received = carry.received;
+      d.warnings.unshift(`Reemplaza el registro ${carry.was} que se había hecho solo con el PDF${carry.was !== 'borrador' ? ' (quedó eliminado)' : ''}. Revísala y publícala.`);
+      res.replaced = res.replaced || []; res.replaced.push({ file: f.name, id: d.id, was: carry.was });
+    }
     if (!d.due || d.metodoPago === 'PUE') d.due = books.defaultDue(d);
     byUuid[c.uuid] = d; xmlBase[base(f.name)] = d;
     res.created.push({ file: f.name, id: d.id, type, partner: partner.name, total: d.total, currency: d.currency, date: d.date });
@@ -212,17 +227,21 @@ async function importFiles(books, files, user, pdf, opts = {}) {
       res.created.push({ file: f.name, id: d.id, type, partner: partner.name, total: d.total, currency: d.currency, date: d.date, fromPdf: true, ok: printed.ok });
       continue;
     }
-    // PDF without its XML: keep it as a supplier draft so nothing gets lost
-    const rfcs = facts ? facts.rfcs.filter(r => r !== books.db.company.rfc) : [];
-    const partner = opts.vendor || rfcs.map(r => books.findPartnerByRfc(r)).find(Boolean) || null;
-    if (facts && facts.uuid && books.db.docs.find(d => d.uuid === facts.uuid && d.state !== 'cancelled')) { res.duplicates.push({ file: f.name, uuid: facts.uuid }); continue; }
-    const d = books.newDoc('in_invoice', {
+    // PDF without its XML: keep it as a draft so nothing gets lost. Ours (a sale) when it was uploaded in Facturas a
+    // clientes, when our RFC is the first one printed (the issuer), or when the other RFC belongs only to a customer.
+    const allR = facts ? facts.rfcs || [] : [], rfcs = allR.filter(r => r !== books.db.company.rfc);
+    const found = rfcs.map(r => books.findPartnerByRfc(r)).find(Boolean) || null;
+    const sale = !opts.vendor && (opts.side === 'ar' || (opts.side !== 'ap' && (allR[0] === books.db.company.rfc || (found && found.customer && !found.supplier))));
+    const partner = opts.vendor || found;
+    if (facts && facts.uuid && books.db.docs.find(d => d.uuid === facts.uuid && d.state !== 'cancelled' && d.state !== 'erased')) { res.duplicates.push({ file: f.name, uuid: facts.uuid }); continue; }
+    const type = sale ? 'out_invoice' : 'in_invoice';
+    const d = books.newDoc(type, {
       partnerId: partner ? partner.id : null, uuid: facts && facts.uuid ? facts.uuid : null, source: 'pdf',
-      lines: [{ description: 'Capturar conceptos de la factura (PDF sin XML)', qty: 1, price: facts && facts.total ? r2(facts.total / 1.16) : 0, discount: 0, account: (partner && partner.account) || books.A.expense, taxCodes: ['IVA16'] }],
-      warnings: ['Se recibió solo el PDF. Sube el XML para tener los importes exactos, o captura los conceptos a mano.' + (rfcs.length && !partner ? ` RFC encontrado en el PDF: ${rfcs.join(', ')}.` : '')],
+      lines: [{ description: 'Capturar conceptos de la factura (PDF sin XML)', qty: 1, price: facts && facts.total ? r2(facts.total / 1.16) : 0, discount: 0, account: sale ? books.A.sales : (partner && partner.account) || books.A.expense, taxCodes: ['IVA16'] }],
+      warnings: ['Se recibió solo el PDF. Sube el XML para tener los importes exactos (al subirlo, reemplaza este registro), o captura los conceptos a mano.' + (rfcs.length && !partner ? ` RFC encontrado en el PDF: ${rfcs.join(', ')}.` : '')],
       files: [storeFile(books, f.name, f.buf)],
     }, user);
-    res.created.push({ file: f.name, id: d.id, type: 'in_invoice', partner: partner ? partner.name : '(sin proveedor)', total: d.total, currency: 'MXN', date: d.date, pdfOnly: true });
+    res.created.push({ file: f.name, id: d.id, type, partner: partner ? partner.name : sale ? '(sin cliente)' : '(sin proveedor)', total: d.total, currency: 'MXN', date: d.date, pdfOnly: true });
   }
   // invoices in the Excel with no file in this upload (and not already registered)
   res.missing = [];

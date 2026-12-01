@@ -255,3 +255,28 @@ test('plants: supplier plants, per-invoice plant, spend by plant', () => {
   assert.equal(r.unassignedCount, 0); assert.equal(r.cities.find(x => x.city === 'Chihuahua').total, 290);
   assert.throws(() => b.setPlant([a.id], 'Marte', 'u'), /no existe/);
 });
+
+test('a PDF alone uploaded in Facturas a clientes is a sale; its XML later replaces it; a wrong-side PDF can be moved', async () => {
+  const b = freshBooks();
+  const aptiv = b.upsertPartner({ rfc: 'DAS9602138C0', name: 'APTIV CONTRACT SERVICES', customer: true }, 'u');
+  const fake = { text: async () => `FACTURA\nEMISOR GIF231017172 GRUPO INDUSTRIAL FRONTERIZO AVE 78\nRECEPTOR DAS9602138C0 APTIV\nFolio Fiscal: 66666666-6666-4666-8666-666666666666\nTotal: $1,160.00` };
+  let r = await importFiles(b, [X('A1574.pdf', 'pdf')], 'u', fake, { side: 'ar' });
+  assert.strictEqual(r.created[0].type, 'out_invoice');
+  const pdfDoc = b.doc(r.created[0].id);
+  assert.strictEqual(pdfDoc.source, 'pdf');
+  b.postDoc(pdfDoc.id, 'u');
+  // the XML arrives: it replaces the PDF-only record and keeps the PDF
+  const xml = cfdi({ uuid: '66666666-6666-4666-8666-666666666666', emisor: ME, receptor: CLI, folio: '1574', conceptos: [{ desc: 'Servicio de comedor', qty: 1, price: 1000, iva: 0.16 }] });
+  r = await importFiles(b, [X('A1574.xml', xml)], 'u', fake, { side: 'ar' });
+  assert.strictEqual(r.created.length, 1); assert.strictEqual((r.replaced || []).length, 1);
+  const nd = b.doc(r.created[0].id);
+  assert.strictEqual(nd.type, 'out_invoice'); assert.ok(nd.files.some(f => f.name === 'A1574.pdf'));
+  assert.strictEqual(b.doc(pdfDoc.id).state, 'erased');
+  // a PDF registered as a purchase by mistake is moved to sales
+  r = await importFiles(b, [X('A1575.pdf', 'pdf2')], 'u', { text: async () => 'Folio Fiscal: 77777777-7777-4777-8777-777777777777\nTotal: $580.00' }, { side: 'ap' });
+  const wrong = b.doc(r.created[0].id); assert.strictEqual(wrong.type, 'in_invoice');
+  wrong.partnerId = aptiv.id; b.postDoc(wrong.id, 'u');
+  const moved = b.switchPdfSide(wrong.id, 'u');
+  assert.strictEqual(moved.type, 'out_invoice'); assert.strictEqual(moved.uuid, '77777777-7777-4777-8777-777777777777');
+  assert.strictEqual(moved.files.length, 1); assert.strictEqual(b.doc(wrong.id).state, 'erased');
+});
