@@ -26,13 +26,15 @@
     let d;
     try { d = await api('GET', '/api/acc/users'); } catch (e) { $('#list').textContent = e.message; return; }
     roles = d.roles;
-    const rows = [{ owner: true, name: d.owner, username: d.owner, role: 'admin', active: true }, ...d.users];
-    const t = h('table', { class: 'ut' }, h('thead', {}, h('tr', {}, ['Usuario', 'Rol', 'Puede abrir', 'Último acceso', 'Estado'].map((x, i) => h('th', { class: i === 2 || i === 3 ? 'hide-s' : '' }, x)))),
+    const rows = [{ owner: true, name: d.owner, username: d.owner, role: 'admin', roles: ['admin'], active: true }, ...d.users];
+    const rl = u => u.roles && u.roles.length ? u.roles : [u.role];
+    const tools = u => ALL.filter(t => rl(u).some(r => ((ROLE_INFO[r] || {}).tools || []).includes(t)));
+    const t = h('table', { class: 'ut' }, h('thead', {}, h('tr', {}, ['Usuario', 'Roles', 'Puede abrir', 'Último acceso', 'Estado'].map((x, i) => h('th', { class: i === 2 || i === 3 ? 'hide-s' : '' }, x)))),
       h('tbody', {}, rows.map(u => {
         const tr = h('tr', { class: u.owner ? '' : 'click' },
-          h('td', {}, h('div', { class: 'who2' }, h('div', { class: 'av r-' + u.role }, String(u.name || u.username).charAt(0).toUpperCase()), h('div', {}, h('div', {}, u.name + (u.owner ? ' (dueño)' : '')), h('div', { class: 'sub' }, u.username)))),
-          h('td', {}, (ROLE_INFO[u.role] || {}).label || u.role),
-          h('td', { class: 'hide-s' }, ((ROLE_INFO[u.role] || {}).tools || []).join(', ')),
+          h('td', {}, h('div', { class: 'who2' }, h('div', { class: 'av r-' + rl(u)[0] }, String(u.name || u.username).charAt(0).toUpperCase()), h('div', {}, h('div', {}, u.name + (u.owner ? ' (dueño)' : '')), h('div', { class: 'sub' }, u.username)))),
+          h('td', {}, h('div', { class: 'rchips' }, rl(u).map(r => h('span', { class: 'rchip r-' + r }, (ROLE_INFO[r] || {}).label || r)))),
+          h('td', { class: 'hide-s' }, tools(u).join(', ')),
           h('td', { class: 'hide-s sub' }, u.owner ? '—' : when(u.lastLogin)),
           h('td', {}, h('span', { class: 'pill ' + (u.active ? 'on' : 'off') }, u.active ? 'Activo' : 'Desactivado')));
         if (!u.owner) tr.addEventListener('click', () => edit(u));
@@ -43,20 +45,25 @@
 
   function edit(u) {
     const f = $('#uform'); f.replaceChildren();
-    const v = u ? { name: u.name, role: u.role, active: u.active, password: '' } : { username: '', name: '', role: 'personal', password: '' };
+    const v = u ? { name: u.name, roles: (u.roles && u.roles.length ? u.roles : [u.role]).slice(), active: u.active, password: '' } : { username: '', name: '', roles: ['personal'], password: '' };
     const err = h('div', { class: 'err', role: 'alert' });
-    const roleSel = h('select', { onchange: e => { v.role = e.target.value; hint.textContent = ROLE_INFO[v.role].desc; } }, Object.keys(ROLE_INFO).map(k => h('option', { value: k, selected: k === v.role }, ROLE_INFO[k].label)));
-    const hint = h('p', { class: 'hint' }, ROLE_INFO[v.role].desc);
+    const hint = h('p', { class: 'hint' });
+    const paint = () => { const t = ALL.filter(x => v.roles.some(r => ROLE_INFO[r].tools.includes(x))); hint.textContent = v.roles.length ? 'Podrá abrir: ' + t.join(', ') + '.' + (v.roles.includes('contador') && v.roles.includes('consulta') ? ' Contador ya incluye todo lo de Consulta.' : '') : 'Elige al menos un rol.'; };
+    const roleSel = h('fieldset', { class: 'rolechecks' }, h('legend', {}, 'Roles (puede tener varios)'), Object.keys(ROLE_INFO).map(k => h('label', { class: 'rcheck' },
+      h('input', { type: 'checkbox', checked: v.roles.includes(k), onchange: e => { v.roles = e.target.checked ? [...new Set([...v.roles, k])] : v.roles.filter(r => r !== k); paint(); } }),
+      h('span', {}, h('b', {}, ROLE_INFO[k].label), h('span', { class: 'sub' }, ROLE_INFO[k].desc)))));
+    paint();
     f.append(h('h2', {}, u ? 'Editar usuario' : 'Nuevo usuario'),
       u ? h('label', {}, 'Usuario', h('input', { value: u.username, disabled: true })) : h('label', {}, 'Usuario (para entrar)', h('input', { autocomplete: 'off', placeholder: 'maria.lopez', oninput: e => { v.username = e.target.value; } })),
       h('label', {}, 'Nombre', h('input', { value: v.name, oninput: e => { v.name = e.target.value; } })),
-      h('label', {}, 'Rol', roleSel), hint,
+      roleSel, hint,
       h('label', {}, u ? 'Nueva contraseña (déjala vacía para no cambiarla)' : 'Contraseña inicial (mínimo 10 caracteres)', h('input', { type: 'password', autocomplete: 'new-password', oninput: e => { v.password = e.target.value; } })),
-      u ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.active, onchange: e => { v.active = e.target.checked; } }), 'Activo (puede entrar)') : null,
+      u ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.active, onchange: e => { v.active = e.target.checked; } }), 'Activo (puede entrar)') : '',
       err,
       h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => $('#dlg').close() }, 'Cancelar'),
         h('button', { class: 'btn primary', type: 'button', onclick: async () => {
           err.textContent = '';
+          if (!v.roles.length) { err.textContent = 'Elige al menos un rol.'; return; }
           try { if (u) await api('PUT', '/api/acc/users/' + u.id, v); else await api('POST', '/api/acc/users', v); $('#dlg').close(); toast(u ? 'Usuario actualizado.' : 'Usuario creado. Ya puede entrar.'); load(); }
           catch (e) { err.textContent = e.message; }
         } }, 'Guardar')));

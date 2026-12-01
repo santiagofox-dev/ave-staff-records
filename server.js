@@ -114,9 +114,11 @@ const users = require('./users')(DATA_DIR);
 function whoAmI(req) {
   const s = req.session;
   if (!s || !s.ok) return null;
-  if (!s.uid || s.uid === 'admin') return s.ver === state.auth.ver ? { id: 'admin', username: state.auth.user, name: state.auth.user, role: 'admin', owner: true } : null;
+  if (!s.uid || s.uid === 'admin') return s.ver === state.auth.ver ? { id: 'admin', username: state.auth.user, name: state.auth.user, role: 'admin', roles: ['admin'], owner: true } : null;
   const u = users.get(s.uid);
-  return u && u.active && u.ver === s.ver ? { id: u.id, username: u.username, name: u.name, role: u.role } : null;
+  if (!(u && u.active && u.ver === s.ver)) return null;
+  const roles = users.rolesOf(u);
+  return { id: u.id, username: u.username, name: u.name, role: roles[0], roles };
 }
 const authed = req => { if (req.user === undefined) req.user = whoAmI(req); return !!req.user; };
 const homeFor = () => '/app';
@@ -170,7 +172,7 @@ comedor.publicRoutes(app);
 
 /* everything below needs a login */
 app.use(requireAuth);
-app.get('/api/me', (req, res) => res.json({ ...req.user, roleLabel: users.ROLES[req.user.role] || 'Administrador' }));
+app.get('/api/me', (req, res) => res.json({ ...req.user, roleLabel: users.label(req.user.roles) || 'Administrador' }));
 /* What each role may open. Admin: everything. Contador/Consulta: Contabilidad. Personal: Expedientes del personal. */
 const COMMON = p => p === '/app' || p === '/api/hub' || p === '/api/me' || p === '/api/logout' || p === '/api/password';
 const ROLE_PATHS = {
@@ -178,7 +180,7 @@ const ROLE_PATHS = {
   consulta: p => p.startsWith('/contabilidad') || p.startsWith('/api/acc/'),
   personal: p => p === '/expedientes' || p === '/api/employees' || p.startsWith('/api/employees/') || p.startsWith('/api/vacaciones') || p.startsWith('/files/') || p.startsWith('/reports/'),
 };
-const canOpen = (u, p) => u.role === 'admin' || COMMON(p) || !!(ROLE_PATHS[u.role] && ROLE_PATHS[u.role](p));
+const canOpen = (u, p) => u.roles.includes('admin') || COMMON(p) || u.roles.some(r => ROLE_PATHS[r] && ROLE_PATHS[r](p));
 app.use((req, res, next) => {
   if (canOpen(req.user, req.path)) return next();
   if (req.method === 'GET' && !req.path.startsWith('/api/')) return res.redirect('/app');
@@ -383,10 +385,11 @@ const books = require('./acc/routes')(app, { portal, DATA_DIR, users, ownerName:
 /* Central dashboard: a few live numbers from each tool, limited to what the user may open */
 app.get('/api/hub', (req, res, next) => {
   try {
-    const admin = req.user.role === 'admin', role = req.user.role, out = { user: { name: req.user.name, role: req.user.role, roleLabel: users.ROLES[req.user.role] || 'Administrador' }, tools: {} };
+    const has = r => req.user.roles.includes(r), admin = has('admin');
+    const out = { user: { name: req.user.name, role: req.user.role, roles: req.user.roles, roleLabel: users.label(req.user.roles) || 'Administrador' }, tools: {} };
     const now = new Date(Date.now() - 7 * 3600e3), today = now.toISOString().slice(0, 10);
     const days = d => Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 864e5);
-    if (admin || role === 'personal') {
+    if (admin || has('personal')) {
       const emps = empList(); let expired = 0, expiring = 0; const alerts = [], bdays = [];
       for (const e of emps) {
         for (const t of e.trainings || []) {
@@ -409,7 +412,7 @@ app.get('/api/hub', (req, res, next) => {
       out.tools.comidas = { runs: hist.length, last: last && { label: last.label, at: last.at, meals: last.meals, added: last.added, employees: last.employees, confFinal: last.confFinal, pending: last.pending }, added30: recent.reduce((a, h) => a + (h.added || 0), 0), runs30: recent.length, series: hist.slice(-8).map(h => ({ label: h.label, added: h.added || 0 })) };
     }
     if (admin) { try { out.tools.asistencia = asistencia.summary(); } catch (e) { console.error(e); } }
-    if (admin || role === 'contador' || role === 'consulta') {
+    if (admin || has('contador') || has('consulta')) {
     const d = books.withCache(() => books.dashboard());
     out.tools.contabilidad = { payable: d.payable, payableOverdue: d.payableOverdue, receivable: d.receivable, receivableOverdue: d.receivableOverdue, banks: r2h(d.banks.reduce((a, b) => a + b.balance, 0)), drafts: d.drafts, portalPending: portal.pendingCount(), month: d.month, pnl: d.pnl, series: d.series.slice(-6), dueSoon: d.dueSoon.slice(0, 3).map(x => ({ partner: x.partner, due: x.due, amount: x.amount })) };
     }

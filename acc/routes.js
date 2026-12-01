@@ -12,8 +12,9 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   try { const x = require('../extract'); pdf = { text: x.pdfText, layout: x.pdfLayoutText }; } catch (e) { pdf = null; }
 
   const who = req => (req.user && (req.user.name || req.user.username)) || 'admin';
-  const canEdit = req => req.user && (req.user.role === 'admin' || req.user.role === 'contador');
-  const isAdmin = req => req.user && req.user.role === 'admin';
+  const hasRole = (req, r) => !!(req.user && (req.user.roles || [req.user.role]).includes(r));
+  const canEdit = req => hasRole(req, 'admin') || hasRole(req, 'contador');
+  const isAdmin = req => hasRole(req, 'admin');
   const W = fn => (req, res, next) => {
     if (!canEdit(req)) return res.status(403).json({ error: 'Tu usuario es de solo consulta.' });
     try { const out = fn(req, res); books.save(); if (out !== undefined) res.json(out); } catch (e) { next(e); }
