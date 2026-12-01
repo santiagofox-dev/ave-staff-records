@@ -200,17 +200,18 @@
   let files = [];
   function thumbs() {
     $('#thumbs').replaceChildren(...files.map((f, i) => {
-      const img = h('img', { alt: f.name }); const fr = new FileReader(); fr.onload = () => { img.src = fr.result; }; fr.readAsDataURL(f);
+      const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+      let img; if (isPdf) img = h('div', { class: 'pdfth', title: f.name }, h('b', {}, 'PDF'), h('span', {}, f.name)); else { img = h('img', { alt: f.name }); const fr = new FileReader(); fr.onload = () => { img.src = fr.result; }; fr.readAsDataURL(f); }
       return h('figure', {}, img, h('button', { type: 'button', 'aria-label': 'Quitar ' + f.name, onclick: () => { files.splice(i, 1); thumbs(); } }, '×'));
     }));
-    $('#dropTxt').textContent = files.length ? `${files.length} foto${files.length > 1 ? 's' : ''} lista${files.length > 1 ? 's' : ''}. Puedes agregar más.` : 'Arrastra aquí las fotos de la lista o haz clic para elegirlas';
+    $('#dropTxt').textContent = files.length ? `${files.length} archivo${files.length > 1 ? 's' : ''} listo${files.length > 1 ? 's' : ''}. Puedes agregar más. Cada página de un PDF se lee como una foto.` : 'Arrastra aquí las fotos o el PDF de la lista, o haz clic para elegirlos';
     $('#readBtn').disabled = isExcel() ? $('#readBtn').disabled : !files.length;
   }
-  $('#photos').addEventListener('change', e => { files.push(...[...e.target.files].filter(f => /^image\//.test(f.type))); e.target.value = ''; thumbs(); });
+  $('#photos').addEventListener('change', e => { files.push(...[...e.target.files].filter(f => /^image\//.test(f.type) || f.type === 'application/pdf' || /\.pdf$/i.test(f.name))); e.target.value = ''; thumbs(); });
   const drop = $('#drop');
   ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, () => drop.classList.remove('over')));
-  drop.addEventListener('drop', e => { e.preventDefault(); files.push(...[...e.dataTransfer.files].filter(f => /^image\//.test(f.type))); thumbs(); });
+  drop.addEventListener('drop', e => { e.preventDefault(); files.push(...[...e.dataTransfer.files].filter(f => /^image\//.test(f.type) || f.type === 'application/pdf' || /\.pdf$/i.test(f.name))); thumbs(); });
   $('#readBtn').addEventListener('click', async () => {
     const err = $('#revErr'); err.hidden = true;
     const fd = new FormData(); fd.append('planta', PLANT); fd.append('semana', monday($('#revWeek').value)); if (!isExcel()) files.forEach(f => fd.append('photos', f));

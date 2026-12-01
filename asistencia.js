@@ -181,8 +181,32 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       filename: (req, file, cb) => cb(null, `foto-${crypto.randomBytes(4).toString('hex')}${path.extname(file.originalname).toLowerCase()}`),
     }),
     limits: { fileSize: 30 * 1024 * 1024, files: 12 },
-    fileFilter: (req, file, cb) => /\.(jpe?g|png|webp)$/i.test(file.originalname) ? cb(null, true) : cb(Object.assign(new Error(`"${file.originalname}" no es una foto (JPG o PNG).`), { status: 400 })),
+    fileFilter: (req, file, cb) => /\.(jpe?g|png|webp|pdf)$/i.test(file.originalname) ? cb(null, true) : cb(Object.assign(new Error(`"${file.originalname}" no es una foto (JPG o PNG) ni un PDF.`), { status: 400 })),
   }).array('photos', 12);
+
+  /* A PDF (scan or photo saved as PDF): each page becomes a JPG, read exactly like a photo. */
+  const MAX_PAGES = 30;
+  async function pdfPages(file, dir, base) {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const { createCanvas } = require('@napi-rs/canvas');
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)), isEvalSupported: false, disableFontFace: true }).promise;
+    if (doc.numPages > MAX_PAGES) throw Object.assign(new Error(`El PDF "${base}" tiene ${doc.numPages} páginas; el máximo es ${MAX_PAGES}.`), { status: 400 });
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i), v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(4, 2400 / Math.max(v1.width, v1.height)) }); // about 2400 px on the long side
+      const c = createCanvas(Math.ceil(vp.width), Math.ceil(vp.height)), ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp, canvas: c }).promise;
+      const name = `foto-${crypto.randomBytes(4).toString('hex')}.jpg`;
+      fs.writeFileSync(path.join(dir, name), await c.encode('jpeg', 88));
+      out.push({ file: name, name: doc.numPages > 1 ? `${base} · pág. ${i}` : base });
+      page.cleanup();
+    }
+    await doc.destroy();
+    fs.rmSync(file, { force: true });
+    return out;
+  }
 
   function sheetsFor(pl, mon) {
     const p = prints(pl, mon); if (p) return p.sheets;
@@ -236,14 +260,22 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       saveRun(run);
       return res.status(201).json(publicRun(run));
     }
-    if (!req.files || !req.files.length) return fail('Agrega al menos una foto de la lista.');
+    if (!req.files || !req.files.length) return fail('Agrega al menos una foto o PDF de la lista.');
     if (!AI.hasKey()) return fail('Falta la variable ANTHROPIC_API_KEY en Render.');
     const mon = YMD.test((req.body || {}).semana || '') ? A.mondayOf(req.body.semana) : null;
     if (!mon) return fail('Elige la semana de la lista.');
-    const run = { id: req.runId, plant: pl, source: 'foto', monday: mon, createdAt: new Date().toISOString(), by: who(req), status: 'uploaded', edits: {},
-      photos: req.files.map((f, i) => ({ n: i + 1, file: f.filename, name: f.originalname })) };
-    saveRun(run); startRead(run);
-    res.status(202).json(publicRun(run));
+    (async () => {
+      const list = [];
+      for (const f of req.files) {
+        if (/\.pdf$/i.test(f.originalname)) list.push(...await pdfPages(f.path, runDir(req.runId), f.originalname));
+        else list.push({ file: f.filename, name: f.originalname });
+      }
+      if (list.length > MAX_PAGES) throw Object.assign(new Error(`Son ${list.length} páginas en total; el máximo por revisión es ${MAX_PAGES}.`), { status: 400 });
+      const run = { id: req.runId, plant: pl, source: 'foto', monday: mon, createdAt: new Date().toISOString(), by: who(req), status: 'uploaded', edits: {},
+        photos: list.map((x, i) => ({ n: i + 1, file: x.file, name: x.name })) };
+      saveRun(run); startRead(run);
+      res.status(202).json(publicRun(run));
+    })().catch(e => fail(e.status ? e.message : `No pude abrir el PDF: ${e.message}`));
   }));
 
   /* Flatten the photo reads into sheet rows, apply manual corrections, and compare. */

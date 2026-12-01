@@ -8,7 +8,7 @@
 <link rel="preload" href="/static/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts.css?v=1">
 <link rel="stylesheet" href="/static/styles.css?v=10">
-<link rel="stylesheet" href="/static/asis.css?v=6">
+<link rel="stylesheet" href="/static/asis.css?v=7">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="stylesheet" href="/static/shell.css?v=3">
 </head>
@@ -88,7 +88,7 @@
       <p class="muted small" id="revHelp">Toma una foto por hoja, de frente y con las cuatro esquinas negras visibles. Antes, carga el checador de esa misma semana.</p>
       <div class="field"><label for="revWeek">Semana</label><input id="revWeek" type="date"></div>
       <div class="wk" id="revLabel"></div>
-      <div class="drop" id="drop"><input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Elegir fotos de la lista"><span id="dropTxt">Arrastra aquí las fotos de la lista o haz clic para elegirlas</span></div>
+      <div class="drop" id="drop"><input id="photos" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple aria-label="Elegir fotos o PDF de la lista"><span id="dropTxt">Arrastra aquí las fotos o el PDF de la lista, o haz clic para elegirlos</span></div>
       <div class="thumbs" id="thumbs"></div>
       <div class="actions"><button class="btn primary" id="readBtn" type="button" disabled>Leer y comparar</button></div>
       <div class="err" id="revErr" role="alert" hidden></div>
@@ -156,6 +156,6 @@
 
 <script src="/static/shell.js?v=4"></script>
 <script src="/static/retry.js?v=1"></script>
-<script src="/static/asis.js?v=17"></script>
+<script src="/static/asis.js?v=18"></script>
 </body>
 </html>

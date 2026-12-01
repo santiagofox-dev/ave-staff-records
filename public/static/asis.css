@@ -108,3 +108,4 @@ dialog[open]{position:fixed;inset:0;margin:auto;height:fit-content;max-height:90
 .vacrev td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
 .vacrev tr.done td{color:var(--muted)}
 .vacrev .actions{display:flex;gap:8px;flex-wrap:wrap}
+.thumbs .pdfth{width:64px;height:64px;border-radius:6px;border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--sunk,#f1f3f5);overflow:hidden;padding:2px}.thumbs .pdfth b{color:#b42318;font-size:14px}.thumbs .pdfth span{font-size:9px;color:var(--muted);max-width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
