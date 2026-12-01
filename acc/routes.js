@@ -12,9 +12,8 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   try { const x = require('../extract'); pdf = { text: x.pdfText, layout: x.pdfLayoutText }; } catch (e) { pdf = null; }
 
   const who = req => (req.user && (req.user.name || req.user.username)) || 'admin';
-  const hasRole = (req, r) => !!(req.user && (req.user.roles || [req.user.role]).includes(r));
-  const canEdit = req => hasRole(req, 'admin') || hasRole(req, 'contador');
-  const isAdmin = req => hasRole(req, 'admin');
+  const canEdit = req => users.can(req.user, 'contabilidad:edit');
+  const isAdmin = req => users.can(req.user, 'usuarios'); // may manage users
   const W = fn => (req, res, next) => {
     if (!canEdit(req)) return res.status(403).json({ error: 'Tu usuario es de solo consulta.' });
     try { const out = fn(req, res); books.save(); if (out !== undefined) res.json(out); } catch (e) { next(e); }
@@ -394,13 +393,13 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   }));
 
   /* ---------- users (admin) and audit ---------- */
-  app.get('/api/acc/users', (req, res) => { if (!isAdmin(req)) return res.status(403).json({ error: 'Solo un administrador puede ver los usuarios.' }); res.json({ owner: ownerName(), roles: users.ROLES, users: users.list() }); });
+  app.get('/api/acc/users', (req, res) => { if (!isAdmin(req)) return res.status(403).json({ error: 'Tu usuario no puede administrar usuarios.' }); res.json({ owner: ownerName(), tools: users.TOOLS, users: users.list() }); });
   app.post('/api/acc/users', (req, res, next) => {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Solo un administrador puede crear usuarios.' });
+    if (!isAdmin(req)) return res.status(403).json({ error: 'Tu usuario no puede administrar usuarios.' });
     try { const u = users.create(req.body || {}, ownerName()); books.log(who(req), 'creó', 'usuario', u.id, `${u.username} (${u.roleLabel})`); books.save(); res.json(u); } catch (e) { next(e); }
   });
   app.put('/api/acc/users/:id', (req, res, next) => {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Solo un administrador puede editar usuarios.' });
+    if (!isAdmin(req)) return res.status(403).json({ error: 'Tu usuario no puede administrar usuarios.' });
     try { const u = users.update(req.params.id, req.body || {}); books.log(who(req), 'editó', 'usuario', u.id, `${u.username} (${u.roleLabel}${u.active ? '' : ', desactivado'})`); books.save(); res.json(u); } catch (e) { next(e); }
   });
   app.get('/api/acc/audit', R(req => books.db.audit.slice(-Math.min(2000, parseInt(req.query.limit, 10) || 500)).reverse()));

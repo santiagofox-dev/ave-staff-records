@@ -1326,7 +1326,7 @@
       h('div', { class: 'form' }, Object.keys(s.accounts).map(k => field(ACC_LABELS[k] || k, accSelect(s.accounts[k], { disabled: ed, onchange: e => { s.accounts[k] = e.target.value; } }), 'span2'))));
     const banks = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Bancos y caja'), canEdit() ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (await bankDialog(null)) { await refreshMeta(); render(); } } }, '+ Agregar cuenta') : null),
       table([{ t: 'Nombre', k: 'name', cls: 'w' }, { t: 'Número / CLABE', k: 'number', cls: 'mono' }, { t: 'Cuenta contable', f: b => `${b.account} ${accName(b.account)}` }], META.banks, { onRow: async b => { if (canEdit() && await bankDialog(b)) { await refreshMeta(); render(); } } }));
-    const pw = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Mi contraseña'), h('button', { class: 'btn sm', type: 'button', onclick: () => passwordDialog() }, 'Cambiar contraseña')), h('div', { class: 'muted small' }, `Sesión: ${ME.name} (${ME.username}) · ${(ME.roles || [ME.role]).map(r => { admin: 'Administrador', contador: 'Contador', consulta: 'Consulta', personal: 'Personal' }[r]).join(' + ')}`));
+    const pw = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Mi contraseña'), h('button', { class: 'btn sm', type: 'button', onclick: () => passwordDialog() }, 'Cambiar contraseña')), h('div', { class: 'muted small' }, `Sesión: ${ME.name} (${ME.username}) · ${ME.canEdit ? 'Contabilidad: puede editar' : 'Contabilidad: solo ver'}`));
     const usersBox = ME.isAdmin ? await usersPanel() : null;
     return h('div', { class: 'stack' }, phead('Configuración', ''), company, usersBox, lock, banks, accs, pw);
   });
@@ -1342,23 +1342,8 @@
     return dialog('Cambiar contraseña', body, [{ label: 'Cancelar' }, { label: 'Cambiar', primary: true, run: async () => { if (v.next !== v.again) throw new Error('Las contraseñas nuevas no coinciden.'); await post('/api/password', { current: v.current, next: v.next }); toast('Contraseña cambiada.'); } }]);
   }
   async function usersPanel() {
-    const u = await get('/api/acc/users');
-    const roleTxt = { admin: 'Todo: expedientes, comidas, contabilidad y usuarios', contador: 'Contabilidad: capturar, publicar, pagar, cerrar', consulta: 'Contabilidad: solo ver y descargar reportes', personal: 'Solo expedientes del personal' };
-    return h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Usuarios'), h('button', { class: 'btn sm primary', type: 'button', onclick: async () => { if (await userDialog(null, u.roles)) render(); } }, '+ Nuevo usuario')),
-      table([{ t: 'Nombre', k: 'name', cls: 'w' }, { t: 'Usuario', k: 'username', cls: 'mono' }, { t: 'Roles', f: x => h('span', {}, x.roleLabel, h('div', { class: 'muted small' }, (x.roles || [x.role]).map(r => roleTxt[r]).join(' · '))) }, { t: 'Último acceso', f: x => x.lastLogin ? fts(x.lastLogin) : 'Nunca' }, { t: 'Estado', f: x => x.active ? badge('posted', 'Activo') : badge('cancelled', 'Desactivado') }],
-        [{ id: null, name: u.owner + ' (dueño)', username: u.owner, roleLabel: 'Administrador', role: 'admin', roles: ['admin'], active: true, lastLogin: null, owner: true }, ...u.users],
-        { onRow: async x => { if (!x.owner && await userDialog(x, u.roles)) render(); } }),
-      h('div', { class: 'muted small' }, 'Cada persona entra con su propio usuario; la bitácora registra quién hizo cada cambio. Al cambiar el rol o desactivar a alguien, su sesión se cierra.'));
-  }
-  function userDialog(x, roles) {
-    const v = x ? { name: x.name, roles: (x.roles || [x.role]).slice(), active: x.active, password: '' } : { username: '', name: '', roles: ['contador'], password: '' };
-    const body = h('div', { class: 'form' },
-      x ? field('Usuario', inp({ value: x.username, disabled: true })) : field('Usuario (para entrar)', inp({ value: '', autocomplete: 'off', placeholder: 'maria.lopez', onchange: e => { v.username = e.target.value; } })),
-      field('Nombre', inp({ value: v.name, onchange: e => { v.name = e.target.value; } })),
-      field('Roles (puede tener varios)', h('div', { class: 'rolechecks' }, Object.entries(roles).map(([k, lbl]) => h('label', { class: 'check' }, inp({ type: 'checkbox', checked: v.roles.includes(k), onchange: e => { v.roles = e.target.checked ? [...new Set([...v.roles, k])] : v.roles.filter(r => r !== k); } }), lbl))), 'span2'),
-      field(x ? 'Nueva contraseña (déjala vacía para no cambiarla)' : 'Contraseña inicial (mínimo 10 caracteres)', inp({ type: 'password', autocomplete: 'new-password', onchange: e => { v.password = e.target.value; } }), 'span2'),
-      x ? h('label', { class: 'check span2' }, inp({ type: 'checkbox', checked: v.active, onchange: e => { v.active = e.target.checked; } }), 'Activo (puede entrar)') : null);
-    return dialog(x ? 'Editar usuario' : 'Nuevo usuario', body, [{ label: 'Cancelar' }, { label: 'Guardar', primary: true, run: () => { if (!v.roles.length) throw new Error('Elige al menos un rol.'); return x ? put('/api/acc/users/' + x.id, v) : post('/api/acc/users', v); } }]);
+    return h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Usuarios'), h('a', { class: 'btn sm primary', href: '/usuarios' }, 'Abrir Usuarios y permisos')),
+      h('div', { class: 'muted small' }, 'Los usuarios y las herramientas que puede abrir cada uno se administran en Usuarios y permisos. Cada persona entra con su propio usuario; la bitácora registra quién hizo cada cambio.'));
   }
 
   /* ================= CORRECTIONS ================= */
@@ -1405,7 +1390,7 @@
   (async () => {
     try { await refreshMeta(); }
     catch (e) { clear(main); add(main, [h('div', { class: 'msg bad' }, e.message)]); return; }
-    add(clear($('#me')), [h('b', {}, ME.name), (ME.roles || [ME.role]).map(r => { admin: 'Administrador', contador: 'Contador', consulta: 'Consulta', personal: 'Personal' }[r]).join(' + ')]);
+    add(clear($('#me')), [h('b', {}, ME.name), ME.owner ? 'Administrador' : ME.canEdit ? 'Contabilidad' : 'Contabilidad (solo ver)']);
     render(); refreshUndo();
   })();
 })();

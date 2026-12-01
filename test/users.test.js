@@ -3,19 +3,25 @@ const test = require('node:test');
 const assert = require('node:assert');
 const os = require('os'), fs = require('fs'), path = require('path');
 
-test('a user can have several roles; old single-role users still work', () => {
+test('users get tools one by one; old roles are read as tools', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'users-'));
-  fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([{ id: 'old1', username: 'vero', name: 'Vero', role: 'personal', active: true, salt: 'aa', hash: 'bb' }]));
+  fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([
+    { id: 'old1', username: 'vero', name: 'Vero', role: 'personal', active: true, salt: 'aa', hash: 'bb' },
+    { id: 'old2', username: 'lau', name: 'Lau', roles: ['admin'], active: true, salt: 'aa', hash: 'bb' },
+    { id: 'old3', username: 'cont', name: 'C', roles: ['consulta', 'personal'], active: true, salt: 'aa', hash: 'bb' }]));
   const U = require('../users')(dir);
-  assert.deepStrictEqual(U.list()[0].roles, ['personal']);
-  const u = U.create({ username: 'laura', name: 'Laura', roles: ['personal', 'contador', 'consulta'], password: 'una-clave-larga' }, 'admin');
-  assert.deepStrictEqual(u.roles, ['contador', 'personal']); // contador already covers consulta
-  assert.strictEqual(u.roleLabel, 'Contador + Personal');
-  let r = U.update('old1', { roles: ['personal', 'consulta'] });
-  assert.deepStrictEqual(r.roles, ['consulta', 'personal']);
-  r = U.update('old1', { role: 'admin' }); // old clients still send one role
-  assert.deepStrictEqual(r.roles, ['admin']);
-  assert.throws(() => U.update('old1', { roles: [] }), /al menos un rol/);
-  assert.throws(() => U.create({ username: 'pepe', roles: ['nada'], password: 'una-clave-larga' }, 'admin'), /al menos un rol/);
+  const L = U.list();
+  assert.deepStrictEqual(L[0].tools, ['expedientes']);
+  assert.deepStrictEqual(L[1].tools, ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'usuarios']);
+  assert.strictEqual(L[1].roleLabel, 'Acceso completo');
+  assert.deepStrictEqual(L[2].tools, ['expedientes', 'contabilidad:ver']);
+  // everything but Usuarios
+  const u = U.create({ username: 'gerente', tools: ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'contabilidad:ver'], password: 'una-clave-larga' }, 'admin');
+  assert.deepStrictEqual(u.tools, ['expedientes', 'comidas', 'asistencia', 'contabilidad']);
+  const me = { tools: u.tools };
+  assert.ok(U.can(me, 'comidas') && U.can(me, 'contabilidad:edit') && !U.can(me, 'usuarios'));
+  assert.ok(U.can({ tools: ['contabilidad:ver'] }, 'contabilidad') && !U.can({ tools: ['contabilidad:ver'] }, 'contabilidad:edit'));
+  assert.deepStrictEqual(U.update('old1', { tools: ['asistencia', 'expedientes'] }).tools, ['expedientes', 'asistencia']);
+  assert.throws(() => U.update('old1', { tools: [] }), /al menos una herramienta/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

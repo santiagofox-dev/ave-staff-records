@@ -10,7 +10,8 @@
     const who = bar.querySelector('.who'), av = bar.querySelector('.avatar');
     if (who) { who.querySelector('b').textContent = me.name || me.username; who.querySelector('span').textContent = me.roleLabel || ''; }
     if (av) av.textContent = String(me.name || me.username || '?').trim().charAt(0).toUpperCase();
-    bar.querySelectorAll('[data-roles]').forEach(a => { { const mine = me.roles || [me.role]; if (!a.dataset.roles.split(' ').some(r => mine.includes(r))) a.remove(); } });
+    { const t = me.tools || [], can = k => k === 'contabilidad' ? t.includes('contabilidad') || t.includes('contabilidad:ver') : t.includes(k);
+      bar.querySelectorAll('[data-roles]').forEach(a => { const k = a.dataset.need || a.dataset.tool; if (k && !can(k)) a.remove(); }); }
     bar.classList.add('ready');
   }).catch(() => { bar.classList.add('ready'); });
   const out = bar.querySelector('.appbar-out');

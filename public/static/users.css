@@ -3,7 +3,7 @@
 .uhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
 .uhead h1{font-size:30px}
 .uhead p{margin:4px 0 0}
-.roles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.roles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .role{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;border-top:4px solid var(--rc,var(--muted))}
 .role b{font-family:var(--f-display);font-size:17px}
 .role p{margin:0;font-size:13px;color:var(--muted);line-height:1.35}
@@ -46,3 +46,11 @@
 .rcheck input{margin-top:3px;width:18px;height:18px}
 .rcheck b{display:block}
 .rcheck .sub{display:block;font-size:12.5px;color:var(--muted)}
+.role.t-expedientes{--rc:var(--bday)} .role.t-comidas{--rc:var(--accent)} .role.t-asistencia{--rc:#2f6fb3} .role.t-contabilidad{--rc:var(--ok)} .role.t-usuarios{--rc:var(--bad,#b42318)}
+.rchip{background:color-mix(in srgb,var(--muted) 18%,transparent);color:var(--fg,inherit)}
+.rchip.r-admin{background:var(--accent);color:#fff}
+.rchip.r-warn{background:color-mix(in srgb,var(--bad,#b42318) 16%,transparent);color:var(--bad,#b42318)}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
+.rcheck .modes{display:flex;gap:14px;margin-top:4px;font-size:13.5px}
+.rcheck .modes label{display:inline-flex!important;flex-direction:row!important;gap:5px;align-items:center;margin:0;font-weight:400}
+.rcheck.warn b{color:var(--bad,#b42318)}
