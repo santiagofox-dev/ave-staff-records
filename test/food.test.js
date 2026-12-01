@@ -41,3 +41,20 @@ test('a plant missing from this week keeps last week amount', () => {
   assert.strictEqual(w50.plants['Jabil B3'].total, 326552); assert.strictEqual(w50.plants['Jabil B3'].from, '2026-11-30');
   assert.strictEqual(F.forWeek(books, '2026-12-14').plants['Aptiv Tijuana'].total, 40000); // nothing loaded for week 51
 });
+
+test('comprado counts food facturas dated in the week, paid or not', () => {
+  const os = require('os'), fs = require('fs'), path = require('path');
+  const { Books } = require('../acc/core');
+  const BUD = require('../acc/budget');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-'));
+  const b = new Books(dir);
+  const p = b.upsertPartner({ name: 'Carnes del Norte', supplier: true, terms: 30, budgetCat: 'comida', plants: ['MTC'] }, 'u');
+  const q = b.upsertPartner({ name: 'Papelería X', supplier: true, terms: 30, budgetCat: 'otros', plants: ['MTC'] }, 'u');
+  const mk = (partnerId, date, price) => { const d = b.newDoc('in_invoice', { partnerId, date, metodoPago: 'PPD', plant: 'MTC', lines: [{ description: 'x', qty: 1, price, account: '501.01.01', taxCodes: [] }] }, 'u'); b.postDoc(d.id, 'u'); return d; };
+  mk(p.id, '2026-12-01', 10000); mk(p.id, '2026-12-03', 5000); mk(p.id, '2026-11-27', 999); mk(q.id, '2026-12-02', 700);
+  F.save(b, 'semana 49\nMtc desayuno 32,308', 'vero', '2026-11-27');
+  const row = BUD.report(b, '2026-11-30').food.rows.find(r => r.plant === 'MTC');
+  assert.strictEqual(row.spent, 15000); // unpaid, this week, food supplier only
+  assert.strictEqual(row.available, 32308 - 15000);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

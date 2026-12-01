@@ -114,8 +114,19 @@ function report(books, weekIn) {
   const siteOfPartner = p => { const ss = [...new Set((p && p.plants || []).map(x => siteOfPlant[x]).filter(Boolean))]; return ss.length === 1 ? ss[0] : null; };
   const siteOfDoc = (d, p) => { const pl = books.plantOf(d); return pl ? siteOfPlant[pl] || 'otras' : siteOfPartner(p) || 'sin'; };
   const uncategorized = {};
-  const foodSpent = {}; // plant → paid this week to food suppliers (Proveedores comida / a crédito), for the per-plant food budget
-  const addFood = (plant, cat, amount, item) => { if (!plant || !FOOD.FOOD_CATS.includes(cat)) return; const f = foodSpent[plant] = foodSpent[plant] || { paid: 0, items: [] }; f.paid = r2(f.paid + amount); f.items.push(item); };
+  // food purchase budget per plant: what was BOUGHT this week = food-supplier facturas dated this week, paid or not
+  const foodSpent = {};
+  const { TYPES } = require('./core');
+  for (const d of books.db.docs) {
+    if ((d.state !== 'posted' && d.state !== 'draft') || d.erased || !TYPES[d.type] || TYPES[d.type].side !== 'ap' || d.date < week || d.date > end) continue;
+    const p = books.partner(d.partnerId), sg = TYPES[d.type].sign;
+    for (const part of books.splitsOf(d)) {
+      if (!part.plant || !FOOD.FOOD_CATS.includes(part.cat)) continue;
+      const amount = r2(sg * d.totalMxn * part.frac), f = foodSpent[part.plant] = foodSpent[part.plant] || { paid: 0, items: [] };
+      f.paid = r2(f.paid + amount);
+      f.items.push({ date: d.date, partner: p ? p.name : '', doc: `${d.serie || ''}${d.folio || ''}` || d.number || '', docId: d.id, cat: CAT_LABEL[part.cat], amount, draft: d.state === 'draft', pay: books.payState ? books.payState(d) : '' });
+    }
+  }
   // payments made this week
   for (const pay of books.db.payments) {
     if (pay.state !== 'posted' || pay.dir !== 'out' || pay.date < week || pay.date > end) continue;
@@ -129,7 +140,6 @@ function report(books, weekIn) {
       for (const part of parts) {
         const c = get(part.site, part.cat); c.paid = r2(c.paid + part.amount);
         c.items.push({ kind: 'pago', id: pay.id, number: pay.number, date: pay.date, partner: p ? p.name : '', partnerId: p ? p.id : null, doc: d ? `${d.serie || ''}${d.folio || ''}` || d.number : '', docId: d ? d.id : null, catOwn: !!(d && d.budgetCat), partnerCat: (p && p.budgetCat) || '', plant: part.plant, split: !!part.split, amount: r2(part.amount) });
-        addFood(part.plant, part.cat, part.amount, { date: pay.date, partner: p ? p.name : '', doc: d ? `${d.serie || ''}${d.folio || ''}` || d.number : '', docId: d ? d.id : null, cat: CAT_LABEL[part.cat], amount: r2(part.amount) });
         if (part.cat === 'sin' && p) { const u = uncategorized[p.id] = uncategorized[p.id] || { partnerId: p.id, name: p.name, paid: 0, guess: guessCat(p.name) }; u.paid = r2(u.paid + part.amount); }
       }
     }

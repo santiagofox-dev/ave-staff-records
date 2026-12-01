@@ -1129,8 +1129,8 @@
     const F = r.food || { rows: [], totals: {} };
     const foodPanel = h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, 'Compras de comida por planta'), canEdit() ? h('button', { class: 'btn sm primary', type: 'button', onclick: pasteFood }, 'Pegar mensaje del viernes') : null),
-      h('p', { class: 'muted small' }, `Proteínas, verduras y abarrotes. ${F.own ? `Mensaje de la semana ${F.weekNo || ''} cargado para esta semana.` : F.rows.some(x => x.budget) ? 'Esta semana no se ha actualizado: se usa lo de la semana anterior.' : 'Aún no hay mensaje cargado.'} Pagado = pagos de la semana a proveedores de comida o a crédito, por la planta de cada factura.`),
-      F.rows.length ? h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, 'Pagado'), h('th', { class: 'n' }, 'Disponible'), h('th', { class: 'n' }, '%'))),
+      h('p', { class: 'muted small' }, `Proteínas, verduras y abarrotes. ${F.own ? `Mensaje de la semana ${F.weekNo || ''} cargado para esta semana.` : F.rows.some(x => x.budget) ? 'Esta semana no se ha actualizado: se usa lo de la semana anterior.' : 'Aún no hay mensaje cargado.'} Comprado = facturas de proveedores de comida o a crédito con fecha de esta semana, por la planta de cada factura, pagadas o no.`),
+      F.rows.length ? h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, 'Comprado'), h('th', { class: 'n' }, 'Disponible'), h('th', { class: 'n' }, '%'))),
         h('tbody', {}, F.rows.map(x => h('tr', {},
           h('td', {}, h('b', {}, x.plant), x.carried && x.from ? h('div', { class: 'muted small' }, `igual que la semana ${x.weekNo || 'del ' + fdm(x.from)}`) : null, !x.inBooks ? h('div', { class: 'muted small' }, 'sin planta en Contabilidad') : null),
           h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')),
