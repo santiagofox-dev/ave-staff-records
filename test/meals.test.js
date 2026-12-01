@@ -188,3 +188,14 @@ test('confidence: sure cells, disputed/uncertain cells, fuzzy names and reviews'
   assert.equal(a.pct, 100);
   assert.equal(a.items.length, 0);
 });
+
+test('a plain "id / nombre" staff list is read as the lista de personal', async () => {
+  const ExcelJS = require('exceljs'), os = require('os'), path = require('path'), fs = require('fs');
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Listado de personal');
+  ws.addRow(['id', 'nombre']); ws.addRow([7214733, 'JUAN MANUEL VITELA GARCIA']); ws.addRow([51209334, 'Karla Elisa Jion Ramirez']);
+  const f = path.join(os.tmpdir(), 'roster-idnombre.xlsx'); await wb.xlsx.writeFile(f);
+  const r = await require('../meals-core').readRoster(f);
+  assert.deepStrictEqual(r.map(x => [x.id, x.name]), [['7214733', 'JUAN MANUEL VITELA GARCIA'], ['51209334', 'KARLA ELISA JION RAMIREZ']]);
+  await assert.rejects(require('../meals-core').readNoRegistrados(f));
+  fs.rmSync(f, { force: true });
+});

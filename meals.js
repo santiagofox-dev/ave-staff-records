@@ -97,8 +97,8 @@ module.exports = function (app, { DATA_DIR, getUser }) {
   // Tell what an Excel is from its columns (so the page can show the right checklist before uploading)
   async function sniffKind(file) {
     try { await M.readNoRegistrados(file); return 'noreg'; } catch (e) {}
-    try { await M.readRoster(file); return 'roster'; } catch (e) {}
     try { const wb = await M.loadWorkbook(file); M.readDelphi(M.delphiSheet(wb)); return 'delphi'; } catch (e) {}
+    try { await M.readRoster(file); return 'roster'; } catch (e) {}
     return null;
   }
   const sniffUp = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 1 } }).single('file');

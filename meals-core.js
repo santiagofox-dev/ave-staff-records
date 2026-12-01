@@ -245,7 +245,25 @@ async function readRoster(file) {
       return out;
     }
   }
-  throw new Error('No encontré las columnas "ID Empleado" y "Nombre Completo" (o "Legacy ID" y "Nombre legal") en la lista de personal.');
+  // simple "Listado de personal": a column for the number (id / no. empleado / número) and one for the full name (nombre)
+  const ID_H = /^(ID|NO|NUM|NUMERO|NO EMPLEADO|NUM EMPLEADO|NUMERO EMPLEADO|NUMERO DE EMPLEADO|NO DE EMPLEADO|EMPLEADO|CLAVE|GAFETE)$/, NAME_H = /^(NOMBRE|NOMBRE EMPLEADO|NOMBRE DEL EMPLEADO|EMPLEADO NOMBRE)$/;
+  for (const ws of wb.worksheets) {
+    for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
+      const cells = []; ws.getRow(r).eachCell({ includeEmpty: false }, (c, n) => cells.push([n, normName(txt(c.value)).replace(/[.#°º]/g, ' ').replace(/\s+/g, ' ').trim()]));
+      const cId = (cells.find(([, v]) => ID_H.test(v)) || [])[0], cName = (cells.find(([, v]) => NAME_H.test(v)) || [])[0];
+      if (!cId || !cName || cId === cName) continue;
+      const out = [];
+      for (let k = r + 1; k <= ws.rowCount; k++) {
+        const row = ws.getRow(k);
+        const id = txt(row.getCell(cId).value).replace(/\.0+$/, '').replace(/\D/g, '');
+        const name = txt(row.getCell(cName).value).replace(/\s+/g, ' ').trim().toUpperCase();
+        if (!id || !name) continue;
+        out.push({ id, name, type: '' });
+      }
+      if (out.length) return out;
+    }
+  }
+  throw new Error('No encontré las columnas del número y el nombre del empleado ("ID Empleado" y "Nombre Completo", "Legacy ID" y "Nombre legal", o "id" y "nombre") en la lista de personal.');
 }
 
 async function readNoRegistrados(file) {
