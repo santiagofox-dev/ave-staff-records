@@ -279,14 +279,14 @@
     const pickable = r => r.state === 'draft' || payable(r) || (side === 'ap' && r.state === 'posted');
     const picks = data.rows.filter(pickable);
     let lastPick = -1;
-    const allBox = canEdit() && picks.length ? inp({ type: 'checkbox', title: 'Seleccionar todos (borradores y por pagar)', onchange: e => { picks.forEach(r => e.target.checked ? selected.add(r.id) : selected.delete(r.id)); document.querySelectorAll('input[data-sel]').forEach(b => { b.checked = e.target.checked; }); updateSel(); } }) : '';
+    const allBox = canEdit() && picks.length ? h('label', { class: 'selbox' }, inp({ type: 'checkbox', title: 'Seleccionar todos (borradores y por pagar)', onchange: e => { picks.forEach(r => e.target.checked ? selected.add(r.id) : selected.delete(r.id)); document.querySelectorAll('input[data-sel]').forEach(b => { b.checked = e.target.checked; }); updateSel(); } })) : '';
     const cols = [
-      ...(canEdit() ? [{ t: allBox, c: 1, f: r => pickable(r) ? inp({ type: 'checkbox', 'data-sel': r.id, 'aria-label': 'Seleccionar', onclick: e => {
+      ...(canEdit() ? [{ t: allBox, c: 1, f: r => pickable(r) ? h('label', { class: 'selbox', title: 'Seleccionar (Shift para varias)' }, inp({ type: 'checkbox', 'data-sel': r.id, 'aria-label': 'Seleccionar', onclick: e => {
         const i = picks.indexOf(r), on = e.target.checked;
         if (e.shiftKey && lastPick >= 0) { const [a, b] = i < lastPick ? [i, lastPick] : [lastPick, i]; picks.slice(a, b + 1).forEach(x => { on ? selected.add(x.id) : selected.delete(x.id); const bx = document.querySelector(`input[data-sel="${x.id}"]`); if (bx) bx.checked = on; }); }
         else on ? selected.add(r.id) : selected.delete(r.id);
         lastPick = i; updateSel();
-      } }) : '' }] : []),
+      } })) : '' }] : []),
       { t: 'Número', cls: 'nowrap', f: r => h('span', {}, r.number || h('span', { class: 'muted' }, 'Borrador'), r.type.endsWith('refund') ? h('div', { class: 'muted small' }, 'Nota de crédito') : null) },
       { t: 'Folio', cls: 'mono nowrap', f: r => h('span', {}, `${r.serie || ''}${r.folio || ''}`, r.test ? [' ', badge('draft', 'Prueba')] : null, r.review === 'ok' ? [' ', h('span', { class: 'badge posted', title: 'El proveedor confirmó en el portal que los datos coinciden' }, 'Confirmada')] : r.review === 'disputed' ? [' ', h('span', { class: 'badge cancelled', title: 'El proveedor dice que no coincide: ' + r.reviewNote }, 'No coincide')] : r.review === 'pending' ? [' ', h('span', { class: 'badge draft', title: 'Esperando que el proveedor confirme en el portal' }, 'Por confirmar')] : null) },
       ...(side === 'ap' ? [{ t: 'Planta', cls: 'nowrap', f: r => r.state === 'erased' ? '' : r.splits ? h('span', { class: 'badge', title: r.splits.map(x => `${x.plant} · ${BUD_LABEL[x.cat] || x.cat} · ${money(x.amount)}`).join('\n') }, `Repartida (${r.splits.length})`) : r.splitPartner && r.state !== 'cancelled' ? h('span', { class: 'badge draft', title: 'Este proveedor surte a varias plantas: ábrela y repártela' }, 'Por repartir') : r.plant ? h('span', { class: r.plantSet ? '' : 'muted', title: r.plantSet ? 'Asignada en la factura' : 'El proveedor solo surte esta planta' }, r.plant) : h('span', { class: 'badge draft' }, 'Sin planta') }] : []),
