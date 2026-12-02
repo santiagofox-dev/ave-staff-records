@@ -361,6 +361,15 @@ app.get('/reports/weekly.pdf', (req, res) => {
   reports.weekly(res, empList(), w);
 });
 app.get('/reports/past-due.pdf', (req, res) => reports.pastDue(res, empList()));
+app.get('/reports/vacaciones.xlsx', async (req, res, next) => {
+  try {
+    const q = req.query.planta, plants = (Array.isArray(q) ? q : q != null ? [q] : []).map(String).slice(0, 100);
+    const today = reports.todayISO(), wb = require('./expedientes-xlsx').buildVacaciones(Object.values(state.employees), today, plants);
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.set('Content-Disposition', `attachment; filename="Saldo_vacaciones_${today}.xlsx"`);
+    await wb.xlsx.write(res); res.end();
+  } catch (e) { next(e); }
+});
 app.get('/reports/expedientes.xlsx', async (req, res, next) => {
   try {
     const today = reports.todayISO(), wb = require('./expedientes-xlsx').build(Object.values(state.employees), today, { bajas: req.query.bajas === '1' });

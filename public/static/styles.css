@@ -239,3 +239,15 @@ dialog::backdrop{background:var(--scrim)}
 .filebtn{position:relative;overflow:hidden;cursor:pointer}.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .vmsg .vtable{margin:8px 0;background:var(--surface,#fff)}
 .vacts{display:flex;gap:8px;flex-wrap:wrap}
+
+.report.vacrep{flex-wrap:wrap;gap:8px 12px}
+.report.vacrep>span:first-child{flex:1 1 100%}
+.plantpick{flex:1;min-width:0;position:relative}
+.plantpick summary{cursor:pointer;list-style:none;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 26px 4px 8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+.plantpick summary::-webkit-details-marker{display:none}
+.plantpick summary::after{content:'▾';position:absolute;right:8px;top:4px;color:var(--muted)}
+.plantpick .pp-box{margin-top:6px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:6px 8px;max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.plantpick label{display:flex;gap:7px;align-items:center;font-size:13px;padding:3px 0;cursor:pointer}
+.plantpick label input{width:16px;height:16px;margin:0;flex:none}
+.plantpick .pp-all{border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:3px;font-weight:600}
+.dl.off{opacity:.4;cursor:not-allowed}

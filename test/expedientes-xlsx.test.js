@@ -17,3 +17,22 @@ test('expedientes Excel: resumen por planta, personal y capacitaciones', async (
   assert.strictEqual(X.build(emps, '2026-12-02', { bajas: true }).getWorksheet('Personal').rowCount, 4);
   const buf = await wb.xlsx.writeBuffer(); assert.ok(buf.length > 4000);
 });
+test('saldo de vacaciones: solo las plantas elegidas, una hoja por planta', async () => {
+  const emps = [
+    { id: 'a', name: 'Ana', site: 'Jabil B1', status: 'activo', hire: '2020-01-10', vac: { taken: [{ from: '2026-02-01', to: '2026-02-03', days: 3, kind: 'VAC' }] } },
+    { id: 'b', name: 'Beto', site: 'MTC', status: 'activo', hire: '2025-06-01' },
+    { id: 'c', name: 'Caro', site: 'MTC', status: 'baja', hire: '2019-01-01' },
+    { id: 'd', name: 'Dani', site: '', status: 'activo' },
+  ];
+  const X = require('../expedientes-xlsx');
+  let wb = X.buildVacaciones(emps, '2026-12-02', ['MTC', 'Sin planta']);
+  assert.deepStrictEqual(wb.worksheets.map(w => w.name), ['Resumen', 'MTC', 'Sin planta']);
+  assert.strictEqual(wb.getWorksheet('MTC').rowCount, 3); // header, Beto, total
+  assert.strictEqual(wb.getWorksheet('Sin planta').getRow(2).getCell(20).value, 'Sin fecha de ingreso');
+  wb = X.buildVacaciones(emps, '2026-12-02', []);
+  assert.deepStrictEqual(wb.worksheets.map(w => w.name), ['Resumen', 'Jabil B1', 'MTC', 'Sin planta']);
+  const ana = wb.getWorksheet('Jabil B1').getRow(2);
+  assert.strictEqual(ana.getCell(2).value, 'Ana'); assert.ok(ana.getCell(7).value > 0);
+  assert.strictEqual(wb.getWorksheet('Resumen').getRow(2).getCell(1).value, 'Jabil B1');
+  assert.ok((await wb.xlsx.writeBuffer()).length > 4000);
+});

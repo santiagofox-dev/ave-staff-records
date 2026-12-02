@@ -141,7 +141,30 @@ function renderPlants() {
   if (plantSel && plantSel !== '__bajas' && !counts[plantSel]) plantSel = '';
   $('#plant').innerHTML = `<option value="">Todas las plantas (${employees.length - nb})</option>` + names.map(n => `<option value="${esc(n === 'Sin planta' ? '' : n)}"${n === plantSel ? ' selected' : ''}>${esc(n)} (${counts[n]})</option>`).join('')
     + (nb ? `<option value="__bajas"${plantSel === '__bajas' ? ' selected' : ''}>Bajas (${nb})</option>` : '');
+  renderVacPlants(names, counts);
   $('#plantNames').innerHTML = [...new Set([...PLANT_ORDER, ...names.filter(n => n !== 'Sin planta')])].map(n => `<option value="${esc(n)}">`).join('');
+}
+/* Reporte de saldo de vacaciones: elegir plantas */
+let vacPicked = null; // null = todas
+function renderVacPlants(names, counts) {
+  const box = $('#rVacList'); if (!box) return;
+  if (vacPicked) vacPicked = new Set([...vacPicked].filter(n => names.includes(n)));
+  box.innerHTML = names.map(n => `<label><input type="checkbox" data-vp="${esc(n)}"${!vacPicked || vacPicked.has(n) ? ' checked' : ''}> ${esc(n)} <span class="muted">(${counts[n]})</span></label>`).join('');
+  syncVacReport();
+}
+function syncVacReport() {
+  const boxes = [...document.querySelectorAll('#rVacList input[data-vp]')], on = boxes.filter(b => b.checked).map(b => b.dataset.vp);
+  const all = on.length === boxes.length;
+  vacPicked = all ? null : new Set(on);
+  $('#rVacAll').checked = all; $('#rVacAll').indeterminate = !all && on.length > 0;
+  $('#rVacSum').textContent = all ? 'Todas las plantas' : on.length ? (on.length <= 2 ? on.join(', ') : `${on.length} plantas`) : 'Ninguna planta';
+  const a = $('#rVac'); a.classList.toggle('off', !on.length); a.setAttribute('aria-disabled', String(!on.length));
+  a.href = '/reports/vacaciones.xlsx' + (all ? '' : '?' + on.map(n => 'planta=' + encodeURIComponent(n)).join('&'));
+}
+if ($('#rVacList')) {
+  $('#rVacList').addEventListener('change', syncVacReport);
+  $('#rVacAll').addEventListener('change', () => { const v = $('#rVacAll').checked; document.querySelectorAll('#rVacList input[data-vp]').forEach(b => { b.checked = v; }); syncVacReport(); });
+  $('#rVac').addEventListener('click', ev => { if ($('#rVac').classList.contains('off')) { ev.preventDefault(); toast('Elige al menos una planta.', true); } });
 }
 function rowHTML(e, opt = {}) {
   {

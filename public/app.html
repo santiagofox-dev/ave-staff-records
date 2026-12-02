@@ -7,7 +7,7 @@
 <title>Expedientes de Personal AVE</title>
 <link rel="preload" href="/static/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts.css?v=1">
-<link rel="stylesheet" href="/static/styles.css?v=15">
+<link rel="stylesheet" href="/static/styles.css?v=16">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="stylesheet" href="/static/shell.css?v=3">
 </head>
@@ -91,6 +91,13 @@
             <span><span class="t">Resumen de personal</span><br><span class="s">Datos, vacaciones, capacitaciones, uniforme y documentos por empleado, con totales por planta</span></span>
             <span class="cal-pick"><label class="chk-inline"><input type="checkbox" id="rXlsBajas"> Incluir bajas</label>
               <a class="dl" id="rXls" href="/reports/expedientes.xlsx" download>Excel ↓</a></span>
+          </div>
+          <div class="report vacrep">
+            <span><span class="t">Saldo de vacaciones</span><br><span class="s" id="rVacS">Días disponibles, por vencer y vencidos de cada empleado, una hoja por planta</span></span>
+            <details class="plantpick" id="rVacPick"><summary id="rVacSum">Todas las plantas</summary>
+              <div class="pp-box"><label class="pp-all"><input type="checkbox" id="rVacAll" checked> Todas</label><div id="rVacList"></div></div>
+            </details>
+            <a class="dl" id="rVac" href="/reports/vacaciones.xlsx" download>Excel ↓</a>
           </div>
           <div class="report cal">
             <span><span class="t">Calendario mensual</span><br><span class="s">Cumpleaños, vencimientos y aniversarios</span></span>
@@ -228,7 +235,7 @@
 <div class="toast" id="toast" hidden></div>
 <script src="/static/retry.js?v=1"></script>
 <script src="/static/vac.js?v=4"></script>
-<script src="/static/app.js?v=17"></script>
+<script src="/static/app.js?v=18"></script>
 <script src="/static/shell.js?v=4"></script>
 </body>
 </html>
