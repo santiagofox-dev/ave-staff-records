@@ -58,3 +58,13 @@ test('comprado counts food facturas dated in the week, paid or not', () => {
   assert.strictEqual(row.available, 32308 - 15000);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Jabil F1 and F3 add up into Jabil B1, kept as parts', () => {
+  const books = { db: {}, snap() {}, log() {} };
+  F.save(books, MSG + '\nJabil F3\nTradicional 177,510\nGrill 25,839', 'vero', '2026-11-27');
+  const w = F.forWeek(books, '2026-11-30');
+  assert.ok(!w.plants['Jabil F1'] && !w.plants['Jabil F3']);
+  const b1 = w.plants['Jabil B1'];
+  assert.strictEqual(b1.total, 306649 + 177510 + 25839);
+  assert.deepStrictEqual(b1.parts.map(p => p.name), ['Jabil F1', 'Jabil F3']);
+});

@@ -257,3 +257,4 @@ tr.drop td{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-sh
 .t input[type=checkbox],.t input[type=radio]{width:18px;height:18px;min-width:18px;padding:0;margin:0;border:0;flex:none;accent-color:var(--accent);cursor:pointer;vertical-align:middle;-webkit-appearance:auto;appearance:auto}
 .t .selbox{display:flex;align-items:center;justify-content:center;min-width:40px;min-height:36px;margin:-6px -8px;cursor:pointer;border-radius:6px}
 .t .selbox:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.fpart{padding:2px 0}.fpart+.fpart{border-top:1px dashed var(--line)}

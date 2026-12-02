@@ -8,7 +8,9 @@ const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const strip = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
-const FOOD_CATS = ['comida', 'credito']; // what counts as spending against it: suppliers in Proveedores comida or a crédito
+const FOOD_CATS = ['comida', 'credito'];
+/* Buildings that live inside a plant in Contabilidad (Allan, Dec 2 2026): their budget adds to that plant, shown as parts */
+const PARENT = { 'Jabil F1': 'Jabil B1', 'Jabil F3': 'Jabil B1' }; // what counts as spending against it: suppliers in Proveedores comida or a crédito
 
 /* How plants are written in the message → the plant name used in Contabilidad */
 const ALIASES = [
@@ -68,6 +70,7 @@ function parse(text, today) {
   }
   for (const p of out.plants) { p.total = r2((p.direct || 0) + p.lines.reduce((a, l) => a + l.amount, 0)); delete p.direct; }
   out.plants = out.plants.filter(p => p.total > 0);
+  for (const p of out.plants) if (PARENT[p.name]) p.into = PARENT[p.name];
   out.week = out.weekNo ? mondayOfWeek(out.weekNo, today) : nextMonday(today);
   return out;
 }
@@ -95,9 +98,22 @@ function remove(books, week, user) {
 /** Each plant's amount for a week: that week's message, else the latest earlier week that had the plant. */
 function forWeek(books, week) {
   const F = store(books), weeks = Object.keys(F.weeks).filter(w => w <= week).sort();
+  const raw = {};
+  for (const w of weeks) for (const [name, v] of Object.entries(F.weeks[w].plants)) raw[name] = { ...v, from: w, weekNo: F.weeks[w].weekNo };
+  // fold F1 / F3 into Jabil B1: one budget for the plant, the buildings kept as parts
   const plants = {};
-  for (const w of weeks) for (const [name, v] of Object.entries(F.weeks[w].plants)) plants[name] = { ...v, from: w, weekNo: F.weeks[w].weekNo };
+  for (const [name, v] of Object.entries(raw)) {
+    const parent = PARENT[name];
+    if (!parent) { plants[name] = { ...v, parts: (plants[name] && plants[name].parts) || [] }; continue; }
+    const p = plants[parent] = plants[parent] || { total: 0, lines: [], parts: [], from: v.from, weekNo: v.weekNo, folded: true };
+    p.parts.push({ name, total: v.total, lines: v.lines, from: v.from, weekNo: v.weekNo });
+  }
+  for (const p of Object.values(plants)) if (p.parts.length) {
+    p.total = r2((p.folded ? 0 : p.total) + p.parts.reduce((a, x) => a + x.total, 0));
+    const latest = [p.from, ...p.parts.map(x => x.from)].filter(Boolean).sort().pop();
+    if (latest) { p.from = latest; p.weekNo = [p, ...p.parts].find(x => x.from === latest).weekNo; }
+  }
   return { own: !!F.weeks[week], weekNo: F.weeks[week] ? F.weeks[week].weekNo : null, plants };
 }
 
-module.exports = { parse, save, remove, forWeek, FOOD_CATS, mondayOfWeek };
+module.exports = { parse, save, remove, forWeek, FOOD_CATS, PARENT, mondayOfWeek };

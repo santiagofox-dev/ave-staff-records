@@ -170,8 +170,8 @@ function report(books, weekIn) {
   const g = out.reduce((a, s) => ({ budget: a.budget + s.totals.budget, spent: a.spent + s.totals.spent }), { budget: 0, spent: 0 });
   // food purchases per plant (the Friday message): budget vs what was paid to food suppliers for that plant
   const fw = FOOD.forWeek(books, week), known = new Set(books.plantNames ? books.plantNames() : []);
-  const foodRows = Object.entries(fw.plants).map(([plant, v]) => { const f = foodSpent[plant] || { paid: 0, items: [] }; return { plant, budget: v.total, lines: v.lines, from: v.from, weekNo: v.weekNo, carried: v.from !== week, inBooks: known.has(plant), spent: f.paid, available: r2(v.total - f.paid), pct: v.total ? Math.round(f.paid / v.total * 100) : null, items: f.items.sort((a, b) => a.date.localeCompare(b.date)) }; });
-  for (const [plant, f] of Object.entries(foodSpent)) if (!fw.plants[plant]) foodRows.push({ plant, budget: 0, lines: [], from: null, carried: false, inBooks: known.has(plant), spent: f.paid, available: r2(-f.paid), pct: null, items: f.items });
+  const foodRows = Object.entries(fw.plants).map(([plant, v]) => { const f = foodSpent[plant] || { paid: 0, items: [] }; return { plant, budget: v.total, lines: v.lines, parts: (v.parts || []).map(x => ({ ...x, carried: x.from !== week })), from: v.from, weekNo: v.weekNo, carried: v.from !== week, inBooks: known.has(plant), spent: f.paid, available: r2(v.total - f.paid), pct: v.total ? Math.round(f.paid / v.total * 100) : null, items: f.items.sort((a, b) => a.date.localeCompare(b.date)) }; });
+  for (const [plant, f] of Object.entries(foodSpent)) if (!fw.plants[plant]) foodRows.push({ plant, budget: 0, lines: [], parts: [], from: null, carried: false, inBooks: known.has(plant), spent: f.paid, available: r2(-f.paid), pct: null, items: f.items });
   foodRows.sort((a, b) => (b.budget - a.budget) || a.plant.localeCompare(b.plant));
   const food = { own: fw.own, weekNo: fw.weekNo, rows: foodRows, totals: { budget: r2(foodRows.reduce((a, x) => a + x.budget, 0)), spent: r2(foodRows.reduce((a, x) => a + x.spent, 0)) } };
   food.totals.available = r2(food.totals.budget - food.totals.spent);

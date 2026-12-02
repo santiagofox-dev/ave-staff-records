@@ -1127,7 +1127,7 @@
           const p = await post('/api/acc/budget/food/preview', { text: v.text });
           add(prev, [h('div', { class: 'msg info' }, `Semana ${p.weekNo || '(sin número: la siguiente)'} · del ${fdm(p.week)} · ${p.plants.length} plantas · total ${money(p.plants.reduce((a, x) => a + x.total, 0))}`),
             h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Total'))),
-              h('tbody', {}, p.plants.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name), !PLANTS().flatMap(c => c.plants).includes(x.name) ? h('div', { class: 'muted small' }, 'No está en las plantas de Contabilidad') : null), h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')), h('td', { class: 'n' }, money(x.total))))))),
+              h('tbody', {}, p.plants.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name), x.into ? h('div', { class: 'muted small' }, `se suma a ${x.into}`) : !PLANTS().flatMap(c => c.plants).includes(x.name) ? h('div', { class: 'muted small' }, 'No está en las plantas de Contabilidad') : null), h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')), h('td', { class: 'n' }, money(x.total))))))),
             p.skipped.length ? h('div', { class: 'msg' }, 'No entendí estas líneas: ' + p.skipped.join(' / ')) : null]);
         } catch (e) { add(prev, [h('div', { class: 'msg err' }, e.message)]); }
       };
@@ -1141,7 +1141,8 @@
       F.rows.length ? h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Planta'), h('th', {}, 'Líneas'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, 'Comprado'), h('th', { class: 'n' }, 'Disponible'), h('th', { class: 'n' }, '%'))),
         h('tbody', {}, F.rows.map(x => h('tr', {},
           h('td', {}, h('b', {}, x.plant), x.carried && x.from ? h('div', { class: 'muted small' }, `igual que la semana ${x.weekNo || 'del ' + fdm(x.from)}`) : null, !x.inBooks ? h('div', { class: 'muted small' }, 'sin planta en Contabilidad') : null),
-          h('td', { class: 'small' }, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')),
+          h('td', { class: 'small' }, x.lines.length ? h('div', {}, x.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ')) : null,
+            (x.parts || []).map(pt => h('div', { class: 'fpart' }, h('b', {}, `${pt.name.replace(/^Jabil\s+/, '')} ${fmtN(pt.total)}`), pt.lines.length ? ' · ' + pt.lines.map(l => `${l.name} ${fmtN(l.amount)}`).join(' · ') : '', pt.carried ? h('span', { class: 'muted' }, ` (igual que la semana ${pt.weekNo || ''})`) : null))),
           h('td', { class: 'n' }, x.budget ? money(x.budget) : '—'), h('td', { class: 'n' }, money(x.spent)),
           h('td', { class: 'n' + (x.available < 0 ? ' neg' : '') }, money(x.available)), h('td', { class: 'n' + (x.pct > 100 ? ' neg' : '') }, x.pct == null ? '' : x.pct + '%')))),
         h('tfoot', {}, h('tr', {}, h('td', {}, h('b', {}, 'Total')), h('td', {}), h('td', { class: 'n' }, h('b', {}, money(F.totals.budget))), h('td', { class: 'n' }, h('b', {}, money(F.totals.spent))), h('td', { class: 'n' + (F.totals.available < 0 ? ' neg' : '') }, h('b', {}, money(F.totals.available))), h('td', {}))))) : null);
