@@ -27,9 +27,13 @@ const PLANTS = {
     // Allan, Nov 19 2026
     defaults: [{ re: /TURNO\s*1\b/i, start: '06:00', end: '15:00', limit: 45 }, { re: /TURNO\s*2\b/i, start: '15:00', end: '23:00', limit: 45 },
       { re: /TURNO\s*3\b/i, limit: 45 }, { re: /TURNO\s*4\b/i, limit: 36 }] },
-  // Face terminal + on-site PC that syncs every hour (Allan, Nov 26 2026). Three shifts, Monday to Friday.
-  // Shift times are placeholders until confirmed; they are edited in "Turnos y límites".
-  'jabil-torres': { id: 'jabil-torres', name: 'Jabil Torres', print: 'JABIL TORRES', code: 'JTO', source: 'local', sheetDays: DAYS7, trackLate: true,
+  // Jabil Torres as a regular plant: printed list read from a photo or PDF, against the checador export (Allan, Dec 2 2026).
+  torres: { id: 'torres', name: 'Jabil Torres', print: 'JABIL TORRES', code: 'JTR', source: 'foto', sheetDays: DAYS, trackLate: false,
+    defaults: [{ name: 'TURNO 1', re: /TURNO\s*1\b/i, start: '06:00', end: '15:00', limit: 45 }, { name: 'TURNO 2', re: /TURNO\s*2\b/i, start: '15:00', end: '23:00', limit: 45 },
+      { name: 'TURNO 3', re: /TURNO\s*3\b/i, start: '23:00', end: '06:00', limit: 45 }] },
+  // CHECADOR project: face terminal + on-site PC that syncs every hour (Allan, Nov 26 2026). Three shifts, Monday to Friday.
+  // Shift times are placeholders until confirmed; they are edited in "Turnos y límites". Shown under "Checador" in Asistencia.
+  'jabil-torres': { id: 'jabil-torres', name: 'Jabil Torres', group: 'Checador', print: 'JABIL TORRES', code: 'JTO', source: 'local', sheetDays: DAYS7, trackLate: true,
     defaults: [{ name: 'TURNO 1', re: /TURNO\s*1\b/i, start: '06:00', end: '15:00', limit: 45 }, { name: 'TURNO 2', re: /TURNO\s*2\b/i, start: '15:00', end: '23:00', limit: 45 },
       { name: 'TURNO 3', re: /TURNO\s*3\b/i, start: '23:00', end: '06:00', limit: 45 }] },
 };

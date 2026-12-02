@@ -52,10 +52,8 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
     if (d.state === 'cancelled') return { key: 'rechazada', label: 'Cancelada' };
     if (d.state === 'erased') return { key: 'rechazada', label: 'Eliminada por Grupo AVE' };
     if (d.state === 'draft') return { key: 'revision', label: 'En revisión' };
-    const ps = b.payState(d);
-    if (ps === 'pagado') return { key: 'pagada', label: 'Pagada' };
-    if (ps === 'parcial') return { key: 'parcial', label: 'Pago parcial' };
-    return { key: 'porpagar', label: ps === 'vencido' ? 'Por pagar (vencida)' : 'Por pagar' };
+    // suppliers don't see whether or when we paid: an accepted factura just says so
+    return { key: 'aceptada', label: 'Aceptada' };
   };
 
   const page = (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, '..', 'public', 'proveedor.html')); };

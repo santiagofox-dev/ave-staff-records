@@ -8,7 +8,7 @@
 <link rel="preload" href="/static/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts.css?v=1">
 <link rel="stylesheet" href="/static/styles.css?v=14">
-<link rel="stylesheet" href="/static/horarios.css?v=1">
+<link rel="stylesheet" href="/static/horarios.css?v=3">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="stylesheet" href="/static/shell.css?v=3">
 </head>
@@ -30,7 +30,7 @@
     <div>
       <div class="eyebrow">Grupo AVE · Comedor</div>
       <h1>Comidas por horario</h1>
-      <div class="muted">Sube un Excel de registros y te lo regreso con la columna <b>Tipo de comida</b> según la hora de cada registro, más una hoja de resumen por día.</div>
+      <div class="muted">Sube el Excel de registros (y, si quieres, el de No registrados) y te lo regreso con la columna <b>Tipo de comida</b> según la hora de cada registro, más una hoja de resumen por día.</div>
     </div>
     <div class="topbtns"><a class="btn" href="/comidas">Nuevos ingresos (DELPHI)</a><a class="btn" href="/comidas/contador">Meal Counter</a></div>
   </header>
@@ -38,27 +38,27 @@
   <div class="hgrid">
     <section class="card">
       <h2>Horarios</h2>
-      <table class="ranges"><tbody>
-        <tr><td><span class="sw t-des"></span>Desayuno</td><td class="mono">06:50 – 09:45</td></tr>
-        <tr><td><span class="sw t-com"></span>Comida</td><td class="mono">11:20 – 16:50</td></tr>
-        <tr><td><span class="sw t-cen"></span>Cena</td><td class="mono">17:00 – 20:30</td></tr>
-        <tr><td><span class="sw t-col"></span>Colación</td><td class="mono">21:30 – 00:00</td></tr>
-        <tr><td><span class="sw t-tt"></span>TT</td><td class="mono">02:00 – 03:00</td></tr>
-        <tr><td><span class="sw t-out"></span>Fuera de horario</td><td class="muted">cualquier otra hora</td></tr>
-      </tbody></table>
-      <p class="small muted">Los dos extremos cuentan (09:45 todavía es desayuno). Busco la columna con la hora por su encabezado: “Hora”, “Fecha y hora”, o “Fecha” si trae la hora incluida.</p>
+      <form id="rangesForm" novalidate>
+        <table class="ranges"><tbody id="ranges"></tbody></table>
+        <p class="small muted">Los dos extremos cuentan (si Desayuno termina 09:45, a las 09:45 todavía es desayuno). Un horario que cruza la medianoche, como 21:30 a 00:00, también se puede. Lo que no cae en ninguno sale como “Fuera de horario”.</p>
+        <div class="hrow"><button class="btn primary" type="submit" id="saveRanges">Guardar horarios</button><button class="btn" type="button" id="resetRanges">Volver a los de siempre</button><span id="rstatus" class="muted small" role="status"></span></div>
+      </form>
     </section>
 
     <section class="card">
       <h2>Subir Excel</h2>
-      <label class="hdrop" id="drop"><input type="file" id="file" accept=".xlsx"><span id="dropTxt"><b>Elige o arrastra el Excel</b><br><span class="muted">.xlsx, hasta 30 MB</span></span></label>
+      <div class="two">
+        <label class="hdrop" id="drop"><input type="file" id="file" accept=".xlsx"><span id="dropTxt"><b>Excel de registros</b><br><span class="muted">.xlsx, hasta 30 MB</span></span></label>
+        <label class="hdrop" id="drop2"><input type="file" id="extra" accept=".xlsx" multiple><span id="dropTxt2"><b>No registrados</b> <span class="muted">(opcional)</span><br><span class="muted">Excel con Fecha, Hora, Motivo, Código</span></span></label>
+      </div>
+      <p class="small muted">Puedes subir solo uno o los dos. Las comidas de No registrados también se cuentan y van en su propia hoja del Excel.</p>
       <div class="hrow"><button class="btn primary" id="go" type="button" disabled>Asignar tipo de comida</button><span id="status" class="muted" role="status"></span></div>
       <div id="out"></div>
     </section>
   </div>
 </div>
 <script src="/static/retry.js?v=1"></script>
-<script src="/static/horarios.js?v=1"></script>
+<script src="/static/horarios.js?v=2"></script>
 <script src="/static/shell.js?v=4"></script>
 </body>
 </html>

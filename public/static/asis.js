@@ -39,11 +39,17 @@
   async function loadState() {
     S = await api(q('/api/asis/state'));
     if (S.plant.id !== PLANT) PLANT = S.plant.id;
-    $('#plantTabs').replaceChildren(...S.plants.map(p => h('button', { type: 'button', role: 'tab', 'aria-selected': String(p.id === PLANT), onclick: () => {
-      if (p.id === PLANT) return; PLANT = p.id; try { localStorage.setItem('asisPlant', PLANT); } catch (e) {}
-      $('#revWeek').value = ''; $('#chkMsg').replaceChildren(); $('#incMsg').replaceChildren(); files = []; thumbs(); loadState().catch(e => alert(e.message));
-    } }, p.name)));
-    $('#eyebrow').textContent = `Grupo AVE · ${S.plant.name}`;
+    const pick = id => { if (id === PLANT) return; PLANT = id; try { localStorage.setItem('asisPlant', PLANT); } catch (e) {}
+      $('#revWeek').value = ''; $('#chkMsg').replaceChildren(); $('#incMsg').replaceChildren(); files = []; thumbs(); loadState().catch(e => alert(e.message)); };
+    // regular plants, then the Checador project (face terminals) with its own plants
+    const groups = [...new Set(S.plants.filter(p => p.group).map(p => p.group))];
+    const tab = (label, sel, onclick, cls) => h('button', { type: 'button', role: 'tab', class: cls || '', 'aria-selected': String(sel), onclick }, label);
+    $('#plantTabs').replaceChildren(...S.plants.filter(p => !p.group).map(p => tab(p.name, p.id === PLANT, () => pick(p.id))),
+      ...groups.map(g => tab(g, S.plant.group === g, () => pick(S.plants.find(p => p.group === g).id), 'grp')));
+    const sub = $('#plantSub'), inGroup = S.plant.group;
+    sub.hidden = !inGroup;
+    if (inGroup) sub.replaceChildren(h('span', { class: 'muted small' }, `${inGroup}:`), ...S.plants.filter(p => p.group === inGroup).map(p => tab(p.name, p.id === PLANT, () => pick(p.id))));
+    $('#eyebrow').textContent = `Grupo AVE · ${S.plant.group ? S.plant.group + ' · ' : ''}${S.plant.name}`;
     $('#keyWarn').hidden = S.hasKey || isExcel();
     $('#pPrint').hidden = isExcel(); $('#pInc').hidden = !isExcel() || isLocal();
     $('#pLocal').hidden = !isLocal(); $('#pChk').hidden = isLocal();

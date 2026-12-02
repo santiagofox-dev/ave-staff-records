@@ -1,5 +1,5 @@
 .topbtns{display:flex;gap:8px;flex-wrap:wrap}
-.hgrid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;margin-top:18px;align-items:start}
+.hgrid{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:18px;margin-top:18px;align-items:start}
 .card{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--surface)}
 .card h2{margin:0 0 10px;font-size:20px}
 .ranges{width:100%;border-collapse:collapse}
@@ -26,3 +26,11 @@
 @media(max-width:760px){.hgrid{grid-template-columns:minmax(0,1fr)}}
 a.btn{text-decoration:none;color:var(--ink,inherit);display:inline-block}
 a.btn.primary{color:var(--accent-ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.ranges input[type=time]{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;width:7.2em}
+.ranges td.tm{text-align:right;white-space:nowrap}
+.ranges td.tm span{margin:0 4px;color:var(--muted)}
+.ranges input.changed{border-color:var(--accent)}
+@media(max-width:520px){.two{grid-template-columns:minmax(0,1fr)}}
+.hdrop.ok{border-style:solid;border-color:var(--ok,#1d7f47)}
+.ranges td:first-child{white-space:nowrap}

@@ -44,7 +44,7 @@
     $('#toReview').hidden = !pending.length;
     $('#list').replaceChildren(...(d.docs.length ? d.docs.map(x => h('div', { class: 'pv-inv' },
       h('span', { class: 'f' }, 'Factura ' + (x.folio || '—') + (x.plant ? ' · ' + x.plant : '')), h('span', { class: 't' }, NF.format(x.total)),
-      h('span', { class: 'm' }, `Recibida ${fd(x.received)}` + (x.status.key === 'pagada' ? '' : ` · vence ${fd(x.due)}`),
+      h('span', { class: 'm' }, `Recibida ${fd(x.received)}`,
         x.review && x.review.status === 'ok' ? ' · confirmada por ti' : x.review && x.review.status === 'disputed' ? ' · reportaste diferencia' : null),
       h('span', { class: 'pv-st ' + x.status.key }, x.review && x.review.status === 'pending' ? 'Por confirmar' : x.status.label))) : [h('p', { class: 'pv-empty' }, 'Aún no has subido facturas.')]));
   }

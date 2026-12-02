@@ -85,7 +85,7 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       const w = cached(path.join(dir(pl, 'weeks'), mon + '.json'), x => ({ people: Object.keys(x.people || {}).length, uploadedAt: x.uploadedAt, by: x.by, file: x.file })) || {}; return { monday: mon, people: w.people || 0, uploadedAt: w.uploadedAt, by: w.by, file: w.file, printed: fs.existsSync(path.join(dir(pl, 'prints'), mon + '.json')), incidencias: incWeeks.includes(mon), runs: runs.filter(r => r.monday === mon).length };
     });
     const inc = incWeeks.slice(0, 20).map(mon => { const x = cached(path.join(dir(pl, 'incidencias'), mon + '.json'), y => ({ rows: (y.rows || []).length, file: y.file, sheet: y.sheet, uploadedAt: y.uploadedAt })) || { rows: 0 }; return { monday: mon, rows: x.rows, file: x.file, sheet: x.sheet, uploadedAt: x.uploadedAt, checador: fs.existsSync(path.join(dir(pl, 'weeks'), mon + '.json')) }; });
-    res.json({ plant: { id: pl, name: P.name, source: P.source }, plants: Object.values(A.PLANTS).map(x => ({ id: x.id, name: x.name, source: x.source })),
+    res.json({ plant: { id: pl, name: P.name, source: P.source, group: P.group || '' }, plants: Object.values(A.PLANTS).map(x => ({ id: x.id, name: x.name, source: x.source, group: x.group || '' })),
       hasKey: AI.hasKey(), model: AI.MODEL(), nextMonday: nextMonday(), thisMonday: A.mondayOf(todayCJ()),
       turnos: turnoTable(pl), tolMin: settings(pl).tolMin ?? 15, exempt: exemptView(pl), inactive: inactiveView(pl),
       roster: { count: people.length, turnos, week: ro.week, updatedAt: ro.updatedAt || null, merged: people.filter(p => (p.ids || []).length > 1).map(p => ({ name: p.name, ids: p.ids })) },
@@ -311,7 +311,7 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
   }
   function publicRun(run) {
     const pl = run.plant || 'monclova';
-    const out = { id: run.id, plant: pl, plantName: A.PLANTS[pl].name, source: run.source || 'foto', local: !!run.local, incid: run.incid ? { file: run.incid.file, sheet: run.incid.sheet, title: run.incid.title } : null, monday: run.monday, createdAt: run.createdAt, by: run.by, status: run.status, reading: run.reading || null,
+    const out = { id: run.id, plant: pl, plantName: (A.PLANTS[pl].group ? A.PLANTS[pl].group + ' · ' : '') + A.PLANTS[pl].name, source: run.source || 'foto', local: !!run.local, incid: run.incid ? { file: run.incid.file, sheet: run.incid.sheet, title: run.incid.title } : null, monday: run.monday, createdAt: run.createdAt, by: run.by, status: run.status, reading: run.reading || null,
       photos: (run.photos || []).map(p => ({ n: p.n, name: p.name, sheet_code: p.sheet_code || null, codeDiffers: !!p.codeDiffers, manager_signed: p.manager_signed ?? null, rows: (p.rows || []).length, warning: p.warning || null, error: p.error || null })),
       dates: A.DAYS7.map((key, i) => ({ key, ymd: A.addDays(run.monday, i) })), sheetDays: A.PLANTS[pl].sheetDays, tolMin: settings(pl).tolMin ?? 15, model: AI.MODEL() };
     if (run.status === 'read') {
@@ -429,6 +429,6 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
     const runs = listRuns(), ro = roster('monclova');
     const people = Object.keys(A.PLANTS).reduce((a, pl) => a + Object.keys(roster(pl).people).length, 0);
     const last = runs.find(r => r.status === 'read') || null;
-    return { people, week: ro.week, last: last && { ...last, plantName: A.PLANTS[last.plant].name }, nextMonday: nextMonday() };
+    return { people, week: ro.week, last: last && { ...last, plantName: (A.PLANTS[last.plant].group ? A.PLANTS[last.plant].group + ' · ' : '') + A.PLANTS[last.plant].name }, nextMonday: nextMonday() };
   } };
 };

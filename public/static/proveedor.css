@@ -39,7 +39,7 @@ body.pv{padding:0;background:var(--bg);min-height:100vh;display:flex;flex-direct
 .pv-inv .t{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
 .pv-inv .m{font-size:13px;color:var(--muted)}
 .pv-st{justify-self:end;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--sunk);white-space:nowrap}
-.pv-st.revision{background:var(--warn-bg);color:var(--warn)} .pv-st.porpagar{background:var(--sunk);color:var(--fg)} .pv-st.pagada{background:var(--ok-bg);color:var(--ok)} .pv-st.parcial{background:var(--bday-bg);color:var(--bday)} .pv-st.rechazada{background:var(--bad-bg);color:var(--bad)}
+.pv-st.revision{background:var(--warn-bg);color:var(--warn)} .pv-st.porpagar,.pv-st.aceptada{background:var(--sunk);color:var(--fg)} .pv-st.pagada{background:var(--ok-bg);color:var(--ok)} .pv-st.parcial{background:var(--bday-bg);color:var(--bday)} .pv-st.rechazada{background:var(--bad-bg);color:var(--bad)}
 .pv-empty{color:var(--muted);font-size:14px}
 .pv-foot{text-align:center;color:var(--muted);font-size:12.5px;padding:16px}
 .pv-form{display:flex;flex-direction:column;gap:12px}

@@ -41,3 +41,21 @@ test('a combined "Fecha y hora" column works too', async () => {
   assert.deepStrictEqual(out.getWorksheet('Hoja1').getColumn(3).values.slice(1), ['Tipo de comida', 'Cena', 'Desayuno']);
   fs.rmSync(f, { force: true });
 });
+
+test('custom time frames and a No registrados Excel counted too', async () => {
+  const mk = async (rows, name) => { const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Hoja1'); rows.forEach(r => ws.addRow(r)); const f = path.join(os.tmpdir(), name); await wb.xlsx.writeFile(f); return f; };
+  const main = await mk([['Gafete', 'Fecha', 'Hora'], [1, new Date(Date.UTC(2026, 10, 23)), '07:00'], [2, new Date(Date.UTC(2026, 10, 23)), '10:00']], 'hor-main.xlsx');
+  const nr = await mk([['Fecha', 'Hora', 'Motivo', 'Servicio', 'Terminal', 'Código'], [new Date(Date.UTC(2026, 10, 23)), '12:54:14', 'COMENSAL NO REGISTRADO', 'UNICO', 'T01', '196'], [new Date(Date.UTC(2026, 10, 24)), '09:06:19', 'COMENSAL NO REGISTRADO', 'UNICO', 'T01', '61897']], 'hor-nr.xlsx');
+  const ranges = H.cleanRanges([{ label: 'Desayuno', from: '06:00', to: '10:30' }, { label: 'Comida', from: '11:00', to: '16:00' }, { label: 'Cena', from: '17:00', to: '20:30' }, { label: 'Colación', from: '21:30', to: '00:00' }, { label: 'TT', from: '02:00', to: '03:00' }]);
+  const { wb, summary } = await H.processFile(main, ranges, [{ path: nr, name: 'No registrados.xlsx' }]);
+  assert.strictEqual(summary.totals.Desayuno, 3); // 07:00, 10:00 (wider breakfast) and 09:06 from No registrados
+  assert.strictEqual(summary.totals.Comida, 1);
+  assert.strictEqual(summary.nrRows, 2); assert.strictEqual(summary.rows, 4);
+  const nrs = wb.getWorksheet('No registrados');
+  assert.deepStrictEqual(nrs.getColumn(7).values.slice(1), ['Tipo de comida', 'Comida', 'Desayuno']);
+  assert.throws(() => H.cleanRanges([{ label: 'Desayuno', from: '6', to: '10:30' }]), /Desayuno/);
+  // only the No registrados file
+  const only = await H.processFile(null, H.RANGES, [{ path: nr, name: 'nr.xlsx' }]);
+  assert.strictEqual(only.summary.rows, 2);
+  [main, nr].forEach(f => fs.rmSync(f, { force: true }));
+});

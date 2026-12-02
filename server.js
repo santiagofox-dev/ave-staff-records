@@ -371,7 +371,7 @@ require('./importer')(app, { state, persist, UPLOAD_DIR, DATA_DIR });
 
 /* ---- Comidas de Nuevos Ingresos (DELPHI) ---- */
 require('./meals')(app, { DATA_DIR, getUser: () => state.auth.user });
-require('./horarios')(app);
+require('./horarios')(app, { DATA_DIR });
 
 /* ---- Asistente asistencia (Monclova) ---- */
 /* ---- Vacaciones (Expedientes): LFT art. 76, kárdex CONTPAQi, días tomados ---- */
