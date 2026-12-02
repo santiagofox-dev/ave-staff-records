@@ -95,7 +95,7 @@
       s.addEventListener('change', async () => { try { const r = await api('PUT', '/api/nomina-plantas', { dept: d.name, plant: s.value }); toast(`${d.name} → ${r.label}. Aplica a todas las semanas.`); await load(); detail(id); } catch (e) { toast(e.message, true); } });
       return s;
     };
-    const unset = p.depts.filter(d => !d.plant);
+    const unset = p.depts.filter(d => !d.plant), skipped = p.depts.filter(d => d.plant === '__skip');
     // payment
     const payBox = h('div', { class: 'pay' });
     if (p.paid) {
@@ -131,6 +131,7 @@
       h('div', { class: 'acts' }, h('a', { class: 'btn sm', href: `/api/nomina/${encodeURIComponent(id)}/excel` }, 'Descargar Excel'), p.file ? h('a', { class: 'btn sm', href: `/api/nomina/${encodeURIComponent(id)}/archivo` }, 'Archivo original') : null, del)),
       p.checks.map(c => h('div', { class: 'warnmsg' }, c)),
       unset.length ? h('div', { class: 'warnmsg' }, `${unset.length === 1 ? 'El departamento' : 'Los departamentos'} ${unset.map(d => d.name).join(', ')} no ${unset.length === 1 ? 'tiene' : 'tienen'} planta en Contabilidad. Elígela abajo para que su costo cuente en esa planta (se recuerda para las siguientes semanas).`) : null,
+      skipped.length ? h('div', { class: 'muted small' }, `${skipped.map(d => d.name).join(', ')}: va en la póliza (es gasto real) pero no se cuenta en ninguna planta ni en el presupuesto.`) : null,
       h('div', { class: 'tot' },
         h('div', {}, h('b', {}, t.people), h('span', {}, 'Empleados')),
         h('div', {}, h('b', {}, money(t.perc)), h('span', {}, 'Percepciones')),

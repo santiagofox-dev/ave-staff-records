@@ -24,7 +24,7 @@ test('reads the Friday message: plants, lines and the week', () => {
   const r = F.parse(MSG, '2026-11-27');
   assert.strictEqual(r.week, '2026-11-30'); assert.strictEqual(r.weekNo, 49);
   const by = Object.fromEntries(r.plants.map(p => [p.name, p]));
-  assert.deepStrictEqual(Object.keys(by), ['Aptiv Tijuana', 'Versigent', 'Auto Kabel', 'Jabil B3', 'Jabil F1', 'MTC']);
+  assert.deepStrictEqual(Object.keys(by), ['Aptiv Tijuana', 'Versigent', 'ONE', 'Jabil B3', 'Jabil F1', 'MTC']);
   assert.strictEqual(by['Jabil B3'].total, 326552);
   assert.strictEqual(by['Jabil B3'].lines.length, 4);
   assert.strictEqual(by.MTC.total, 32308 + 19901 + 25932);

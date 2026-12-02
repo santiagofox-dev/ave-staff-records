@@ -172,10 +172,11 @@ function journalLines(P, outside) {
 }
 
 /* ---------- default plant for each department (the user can change it) ---------- */
-const ADMIN = '__admin';
+const ADMIN = '__admin', SKIP = '__skip';
 const DEPT_DEFAULTS = [
   [/monclova/, 'Versigent'], [/tijuana/, 'Aptiv Tijuana'], [/wistron/, 'Wistron'], [/juarez jabil|jabil juarez|torres/, 'Jabil Torres'],
   [/chihuahua b ?1|jabil b ?1/, 'Jabil B1'], [/chihuahua b ?3|jabil b ?3/, 'Jabil B3'], [/administra|oficina|corporativo/, ADMIN],
+  [/auto ?kabel/, 'ONE'], [/guadalajara/, SKIP], // ONE = Auto Kabel (Allan, Dec 2 2026); Guadalajara closed, not counted per plant
   [/\bmtc\b/, 'MTC'], [/\bone\b/, 'ONE'], [/ford/, 'Ford'],
 ];
 
@@ -186,9 +187,9 @@ module.exports = function payroll(books) {
     const m = store().map;
     if (Object.prototype.hasOwnProperty.call(m, dept)) return m[dept];
     const d = DEPT_DEFAULTS.find(([re]) => re.test(norm(dept)));
-    return d && (d[1] === ADMIN || plants().includes(d[1])) ? d[1] : '';
+    return d && (d[1] === ADMIN || d[1] === SKIP || plants().includes(d[1])) ? d[1] : '';
   };
-  const label = p => p === ADMIN ? 'Administración (gastos generales)' : p || 'Sin asignar';
+  const label = p => p === ADMIN ? 'Administración (gastos generales)' : p === SKIP ? 'No contar por planta' : p || 'Sin asignar';
 
   function summarize(P) {
     const out = outsideCols(P), outside = out || [];
@@ -293,7 +294,7 @@ module.exports = function payroll(books) {
     return view(per);
   }
   function setMap(dept, plant, user) {
-    if (plant && plant !== ADMIN && !plants().includes(plant)) throw err(400, 'Esa planta no existe en Contabilidad.');
+    if (plant && plant !== ADMIN && plant !== SKIP && !plants().includes(plant)) throw err(400, 'Esa planta no existe en Contabilidad.');
     const st = store(), before = plantFor(dept);
     st.map[dept] = plant || '';
     books.log(user, 'asignó planta a', 'departamento de nómina', dept, `${label(before)} → ${label(plant)}`);
@@ -308,7 +309,7 @@ module.exports = function payroll(books) {
   function list() {
     const P = Object.values(store().periods).sort((a, b) => b.to.localeCompare(a.to));
     return { periods: P.map(p => ({ id: p.id, kind: p.kind, periodNo: p.periodNo, from: p.from, to: p.to, payDate: p.payDate, paid: !!p.paid, totals: p.totals, at: p.at, by: p.by, checks: p.checks.length })),
-      plants: [['', 'Sin asignar'], [ADMIN, label(ADMIN)], ...plants().map(p => [p, p])], banks: (books.db.banks || []).map(b => ({ id: b.id, name: b.name })) };
+      plants: [['', 'Sin asignar'], [ADMIN, label(ADMIN)], ...plants().map(p => [p, p]), [SKIP, label(SKIP)]], banks: (books.db.banks || []).map(b => ({ id: b.id, name: b.name })) };
   }
   function get(id) {
     const per = store().periods[id];
@@ -323,7 +324,8 @@ module.exports = function payroll(books) {
     for (const per of Object.values(store().periods)) {
       if ((from && per.to < from) || (to && per.to > to)) continue;
       for (const d of per.depts) {
-        const p = plantFor(d.name), k = p === ADMIN ? 'Administración' : p || 'Sin planta';
+        const p = plantFor(d.name); if (p === SKIP) continue;
+        const k = p === ADMIN ? 'Administración' : p || 'Sin planta';
         const g = out[k] = out[k] || { plant: k, cost: 0, neto: 0, people: 0, periods: 0, depts: new Set() };
         g.cost = r2(g.cost + d.cost); g.neto = r2(g.neto + d.neto); g.people += d.people; g.periods++; g.depts.add(d.name);
       }
@@ -336,7 +338,7 @@ module.exports = function payroll(books) {
     for (const per of Object.values(store().periods)) {
       const d0 = per.paid ? per.paid.date : per.payDate;
       if (!d0 || d0 < monday || d0 > end) continue;
-      for (const d of per.depts) items.push({ plant: plantFor(d.name), dept: d.name, amount: r2(d.neto + d.fuera), date: d0, periodId: per.id, periodNo: per.periodNo, kind: per.kind, paid: !!per.paid, people: d.people });
+      for (const d of per.depts) if (plantFor(d.name) !== SKIP) items.push({ plant: plantFor(d.name), dept: d.name, amount: r2(d.neto + d.fuera), date: d0, periodId: per.id, periodNo: per.periodNo, kind: per.kind, paid: !!per.paid, people: d.people });
     }
     return items;
   }
@@ -344,15 +346,17 @@ module.exports = function payroll(books) {
   function matrix(n = 8) {
     const P = Object.values(store().periods).sort((a, b) => a.to.localeCompare(b.to)).slice(-n);
     const rows = new Map();
+    const tot = {};
     for (const per of P) for (const d of per.depts) {
-      const p = plantFor(d.name), k = label(p);
+      const p = plantFor(d.name), k = label(p); if (p === SKIP) continue;
+      tot[per.id] = r2((tot[per.id] || 0) + d.cost);
       const r = rows.get(k) || { plant: k, key: p, cells: {}, total: 0 };
       r.cells[per.id] = r2((r.cells[per.id] || 0) + d.cost); r.total = r2(r.total + d.cost); rows.set(k, r);
     }
-    return { periods: P.map(p => ({ id: p.id, periodNo: p.periodNo, from: p.from, to: p.to, total: p.totals.cost })), rows: [...rows.values()].sort((a, b) => b.total - a.total) };
+    return { periods: P.map(p => ({ id: p.id, periodNo: p.periodNo, from: p.from, to: p.to, total: tot[p.id] || 0 })), rows: [...rows.values()].sort((a, b) => b.total - a.total) };
   }
 
-  return { parseRows, load, remove, pay, unpay, setPayDate, setMap, list, get, filePath, byPlant, forBudgetWeek, matrix, ADMIN, label, plantFor };
+  return { parseRows, load, remove, pay, unpay, setPayDate, setMap, list, get, filePath, byPlant, forBudgetWeek, matrix, ADMIN, SKIP, label, plantFor };
 };
 module.exports.parseRows = parseRows;
 module.exports.outsideCols = outsideCols;
