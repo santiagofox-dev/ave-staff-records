@@ -469,20 +469,24 @@ class Books {
     const operation = String(data.operation || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!operation) throw httpErr(400, 'Elige la operación.');
     const tax = ['IVA16', 'IVA0', 'EXENTO'].includes(data.tax) ? data.tax : 'IVA16';
-    const bank = this.bank(data.bankId) || this.db.banks.find(b => /caja/i.test(b.name)) || this.db.banks[0];
+    // paid in cash (01) by default; card sales (04 crédito, 28 débito) land in the bank where the terminal deposits
+    const method = ['04', '28'].includes(data.method) ? data.method : '01', card = method !== '01';
+    const bank = this.bank(data.bankId) || (card ? this.db.banks.find(b => !/caja|efectivo/i.test(b.name)) : this.db.banks.find(b => /caja/i.test(b.name))) || this.db.banks[0];
     if (!bank) throw httpErr(400, 'No hay cuenta de caja.');
     const account = data.account && this.account(data.account) ? data.account : this.db.settings.accounts.sales;
+    const kindLabel = card ? 'Venta con tarjeta' : 'Venta en efectivo';
     // the typed amount is the total: base = total / 1.16, IVA = the rest, so it always lands exactly
     const base = tax === 'IVA16' ? r2(total / 1.16) : total, iva = r2(total - base);
     const p = this.cashPartner(user);
-    const concept = String(data.concept || '').trim().slice(0, 200) || `Venta en efectivo · ${operation}`;
+    const concept = String(data.concept || '').trim().slice(0, 200) || `${kindLabel} · ${operation}`;
     const t = TAX_PRESETS[tax];
-    const d = this.newDoc('out_invoice', { partnerId: p.id, date, metodoPago: 'PUE', formaPago: '01', ref: `Venta en efectivo · ${operation}`, notes: String(data.notes || '').slice(0, 500), source: 'efectivo',
+    const d = this.newDoc('out_invoice', { partnerId: p.id, date, metodoPago: 'PUE', formaPago: method, ref: `${kindLabel} · ${operation}`, notes: String(data.notes || '').slice(0, 500), source: 'efectivo',
       lines: [{ description: concept, qty: 1, price: base, discount: 0, amount: base, account, taxCodes: [tax], taxes: [{ kind: 'traslado', tax: 'IVA', rate: t.rate, factor: t.factor || 'Tasa', base, amount: tax === 'IVA16' ? iva : 0, code: tax }] }] }, user);
     d.total = total; this.computeDoc(d);
-    d.cashSale = { operation, by: user, at: new Date().toISOString() };
+    d.cashSale = { operation, method, by: user, at: new Date().toISOString() };
+    if (data.importKey) d.cashSale.importKey = String(data.importKey).slice(0, 200);
     this.postDoc(d.id, user);
-    const pay = this.createPayment({ dir: 'in', partnerId: p.id, date, bankId: bank.id, amount: d.total, method: '01', ref: `Venta en efectivo · ${operation}`, notes: d.number, allocations: [{ docId: d.id, amount: d.total }] }, user);
+    const pay = this.createPayment({ dir: 'in', partnerId: p.id, date, bankId: bank.id, amount: d.total, method, ref: `${kindLabel} · ${operation}`, notes: d.number, allocations: [{ docId: d.id, amount: d.total }] }, user);
     pay.cashSaleDoc = d.id; d.cashSale.paymentId = pay.id;
     return d;
   }

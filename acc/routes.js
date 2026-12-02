@@ -73,8 +73,41 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   // every deletion leaves a crossed-out ghost with who and when
   app.delete('/api/acc/docs/:id', W(req => { books.eraseDoc(req.params.id, who(req)); return { ok: true }; }));
   /* ---------- cash sales typed by hand ---------- */
-  app.get('/api/acc/cash-sales', R(req => { const r = books.cashSales(req.query.from || '', req.query.to || '', req.query.operation || ''); return { ...r, rows: r.rows.map(d => ({ ...docRow(d), operation: d.cashSale.operation, by: d.cashSale.by, subtotal: d.subtotal, iva: d.traslados, concept: (d.lines[0] || {}).description || '' })) }; }));
+  app.get('/api/acc/cash-sales', R(req => { const r = books.cashSales(req.query.from || '', req.query.to || '', req.query.operation || ''); return { ...r, rows: r.rows.map(d => ({ ...docRow(d), operation: d.cashSale.operation, method: d.cashSale.method || '01', by: d.cashSale.by, subtotal: d.subtotal, iva: d.traslados, concept: (d.lines[0] || {}).description || '' })) }; }));
   app.post('/api/acc/cash-sales', W(req => { const d = books.recordCashSale(req.body || {}, who(req)); return docRow(d); }));
+  /* import the daily sales log (EFECTIVO → caja, VAUCHERS → banco); preview first, then apply with the same token */
+  const SI = require('./sales-import'), siCache = new Map();
+  const siUp = multer({ storage: multer.memoryStorage(), limits: { files: 1, fileSize: 30 * 1024 * 1024 } }).single('file');
+  const siOpts = b => ({ operation: String(b.operation || '').replace(/\s+/g, ' ').trim().slice(0, 60), from: D(b.from) || '', to: D(b.to) || '', tax: ['IVA16', 'IVA0', 'EXENTO'].includes(b.tax) ? b.tax : 'IVA16', cashBankId: b.cashBankId, cardBankId: b.cardBankId, cardMethod: b.cardMethod });
+  app.post('/api/acc/cash-sales/import/preview', (req, res, next) => {
+    if (!canEdit(req)) return res.status(403).json({ error: 'Tu usuario es de solo consulta.' });
+    siUp(req, res, async e => {
+      if (e) return res.status(400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? 'El archivo pesa más de 30 MB.' : 'No se pudo leer el archivo.' });
+      if (!req.file) return res.status(400).json({ error: 'Elige el Excel de ventas.' });
+      try {
+        const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook();
+        try { await wb.xlsx.load(req.file.buffer); } catch (x) { return res.status(400).json({ error: 'El archivo no es un Excel .xlsx válido.' }); }
+        const sheets = wb.worksheets.map(ws => { const rows = []; ws.eachRow({ includeEmpty: false }, r => rows.push(r.values.slice(1))); return { name: ws.name, rows }; });
+        const days = SI.parse(sheets);
+        if (!days.length) return res.status(400).json({ error: 'No encontré días con ventas. El Excel debe tener las columnas EFECTIVO y VAUCHERS por día.' });
+        const token = require('crypto').randomBytes(12).toString('hex');
+        siCache.set(token, { days, fileName: req.file.originalname, at: Date.now() });
+        for (const [k, v] of siCache) if (Date.now() - v.at > 3600e3) siCache.delete(k);
+        const o = siOpts(req.body || {});
+        const guess = (String(req.file.originalname).match(/ventas[\s_-]*([a-záéíóúñ ]+)/i) || [])[1];
+        const operation = o.operation || (guess ? guess.replace(/[_-]+/g, ' ').trim().toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : '');
+        res.json({ token, fileName: req.file.originalname, operation, range: { first: days[0].date, last: days[days.length - 1].date, days: days.length }, plan: SI.plan(books, days, { ...o, operation }) });
+      } catch (x) { next(x); }
+    });
+  });
+  app.post('/api/acc/cash-sales/import/plan', W(req => { const b = req.body || {}, c = siCache.get(b.token); if (!c) throw httpErr(400, 'Vuelve a elegir el archivo.'); const o = siOpts(b); return SI.plan(books, c.days, o); }));
+  app.post('/api/acc/cash-sales/import', W(req => {
+    const b = req.body || {}, c = siCache.get(b.token);
+    if (!c) throw httpErr(400, 'Vuelve a elegir el archivo.');
+    const o = siOpts(b);
+    if (!o.operation) throw httpErr(400, 'Escribe la operación (por ejemplo Monclova).');
+    return SI.apply(books, c.days, { ...o, fileName: c.fileName }, who(req));
+  }));
   /* ---------- cash purchases typed by hand (optional ticket photo) ---------- */
   app.get('/api/acc/cash-purchases', R(req => { const r = books.cashPurchases(req.query.from || '', req.query.to || '', req.query.plant || ''); return { ...r, rows: r.rows.map(d => ({ ...docRow(d), by: d.cashSale.by, concept: (d.lines[0] || {}).description || '', catLabel: BUD.CAT_LABEL[d.budgetCat] || '' })) }; }));
   const ticketUp = multer({ storage: multer.memoryStorage(), limits: { files: 5, fileSize: 25 * 1024 * 1024 } }).array('files', 5);

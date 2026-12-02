@@ -849,17 +849,21 @@
     const banks = cashBanks.length ? cashBanks : META.banks;
     const incomeAccs = a => ['IN', 'IO'].includes(a.type);
     const opsList = h('datalist', { id: 'cashOps' }, data.operations.map(o => h('option', { value: o })));
-    const f = { date: today(), operation: st.operation || (data.operations.length === 1 ? data.operations[0] : ''), total: '', tax: 'IVA16', bankId: banks[0] && banks[0].id, concept: '', notes: '', account: META.settings && META.settings.accounts ? META.settings.accounts.sales : '' };
+    const otherBanks = META.banks.filter(b => !/caja|efectivo/i.test(b.name)), cardBanks = otherBanks.length ? otherBanks : META.banks;
+    const f = { date: today(), operation: st.operation || (data.operations.length === 1 ? data.operations[0] : ''), total: '', tax: 'IVA16', method: '01', bankId: banks[0] && banks[0].id, concept: '', notes: '', account: META.settings && META.settings.accounts ? META.settings.accounts.sales : '' };
+    const bankSel = sel(banks.map(b => [b.id, b.name]), f.bankId, { onchange: e => { f.bankId = e.target.value; } });
+    const setMethod = m => { f.method = m; const list = m === '01' ? banks : cardBanks; clear(bankSel); list.forEach(b => bankSel.append(h('option', { value: b.id }, b.name))); f.bankId = list[0] && list[0].id; bankSel.value = f.bankId; };
     const preview = h('div', { class: 'cash-prev' });
     const showPrev = () => { const t = +f.total || 0; const base = f.tax === 'IVA16' ? Math.round(t / 1.16 * 100) / 100 : t; clear(preview); add(preview, t ? [h('span', {}, 'Subtotal ', h('b', {}, money(base))), h('span', {}, 'IVA ', h('b', {}, money(Math.round((t - base) * 100) / 100))), h('span', {}, 'Total ', h('b', {}, money(t)))] : [h('span', { class: 'muted' }, 'Escribe el importe cobrado (con IVA incluido).')]); };
     const totalI = inp({ type: 'number', step: '0.01', min: '0', placeholder: '0.00', oninput: e => { f.total = e.target.value; showPrev(); } });
-    const form = canEdit() ? h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Registrar venta en efectivo')),
+    const form = canEdit() ? h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Registrar venta de mostrador')),
       h('div', { class: 'form' },
         field('Fecha', inp({ type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } })),
         field('Operación', inp({ list: 'cashOps', value: f.operation, placeholder: 'Ej. Jabil Torres', onchange: e => { f.operation = e.target.value; } })),
         field('Importe cobrado (MXN)', totalI),
         field('IVA', sel([['IVA16', 'IVA 16% incluido'], ['IVA0', 'Tasa 0%'], ['EXENTO', 'Exento']], f.tax, { onchange: e => { f.tax = e.target.value; showPrev(); } })),
-        field('Cuenta de efectivo', sel(banks.map(b => [b.id, b.name]), f.bankId, { onchange: e => { f.bankId = e.target.value; } })),
+        field('Forma de cobro', sel([['01', 'Efectivo'], ['04', 'Tarjeta de crédito'], ['28', 'Tarjeta de débito']], f.method, { onchange: e => setMethod(e.target.value) })),
+        field('Entra a', bankSel),
         field('Cuenta de ingresos', accSelect(f.account, { onchange: e => { f.account = e.target.value; } }, incomeAccs)),
         field('Concepto', inp({ placeholder: 'Ej. Venta de comidas del día', onchange: e => { f.concept = e.target.value; } }), 'span2'),
         field('Notas', inp({ placeholder: 'Opcional: quién entregó, folio de corte…', onchange: e => { f.notes = e.target.value; } }), 'span2')),
@@ -867,14 +871,15 @@
       h('div', { class: 'actions end' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         if (!f.operation) return toast('Elige la operación.', true);
         if (!(+f.total > 0)) return toast('Escribe el importe.', true);
-        const r = await act(() => post('/api/acc/cash-sales', f), 'Venta en efectivo registrada.');
+        const r = await act(() => post('/api/acc/cash-sales', f), f.method === '01' ? 'Venta en efectivo registrada.' : 'Venta con tarjeta registrada.');
         if (r) render();
       } }, 'Registrar venta'))) : null;
     showPrev();
     const opFilter = sel([['', 'Todas las operaciones'], ...data.operations.map(o => [o, o])], st.operation, { onchange: e => go('efectivo', { ...st, operation: e.target.value }) });
     const tot = data.byOp.reduce((a, o) => ({ count: a.count + o.count, subtotal: a.subtotal + o.subtotal, iva: a.iva + o.iva, total: a.total + o.total }), { count: 0, subtotal: 0, iva: 0, total: 0 });
     return h('div', { class: 'stack' },
-      phead('Ventas en efectivo', 'Ventas cobradas en efectivo en las operaciones que lo permiten. Cada una queda como factura a Público en general, pagada en caja, con su IVA cobrado.'),
+      phead('Ventas de mostrador', 'Ventas cobradas en efectivo o con tarjeta en las operaciones que lo permiten (cafetería, coffee). Cada una queda como factura a Público en general, pagada en caja (efectivo) o en el banco donde deposita la terminal (tarjeta), con su IVA cobrado.'),
+      canEdit() ? salesImport(banks, cardBanks, data.operations) : null,
       form,
       h('section', { class: 'panel' },
         h('div', { class: 'filters' }, inp({ type: 'date', value: st.from, onchange: e => go('efectivo', { ...st, from: e.target.value }) }), h('span', { class: 'muted' }, 'a'), inp({ type: 'date', value: st.to, onchange: e => go('efectivo', { ...st, to: e.target.value }) }), opFilter),
@@ -883,6 +888,7 @@
           { t: 'Fecha', cls: 'nowrap', tk: 'date', f: r => fd(r.date) },
           { t: 'Número', cls: 'nowrap', f: r => r.number },
           { t: 'Operación', f: r => r.operation },
+          { t: 'Cobro', f: r => FORMAS[r.method] || 'Efectivo' },
           { t: 'Concepto', cls: 'w', f: r => r.concept },
           { t: 'Subtotal', n: 1, tk: 'subtotal', f: r => r.state === 'posted' ? r.subtotal : '' },
           { t: 'IVA', n: 1, tk: 'iva', f: r => r.state === 'posted' ? r.iva : '' },
@@ -890,6 +896,54 @@
           { t: 'Capturó', f: r => r.state === 'erased' ? h('span', { class: 'erased-note' }, `Eliminada por ${r.erasedBy} · ${fdt(r.erasedAt)}`) : r.state === 'cancelled' ? badge('cancelled', 'Cancelada') : r.by },
         ], data.rows, { onRow: r => { if (r.state !== 'erased') go('doc/' + r.id); }, rowClass: r => r.state === 'cancelled' ? 'cx' : r.state === 'erased' ? 'ghost' : '', empty: 'No hay ventas en efectivo en este periodo.', total: { date: 'Total', subtotal: tot.subtotal, iva: tot.iva, total: tot.total } })));
   });
+
+  /* Import the plant's daily sales Excel: EFECTIVO → caja, VAUCHERS → banco (one sale per day and kind; days already loaded are skipped) */
+  function salesImport(banks, cardBanks, ops) {
+    const box = h('div', { class: 'stack' });
+    const fileI = inp({ type: 'file', accept: '.xlsx', 'aria-label': 'Excel de ventas' });
+    const o = { token: null, operation: '', from: today().slice(0, 4) + '-01-01', to: today(), tax: 'IVA16', cashBankId: banks[0] && banks[0].id, cardBankId: cardBanks[0] && cardBanks[0].id, cardMethod: '04' };
+    const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const paint = (pv, plan) => {
+      clear(box);
+      const replan = async () => { const r = await act(() => post('/api/acc/cash-sales/import/plan', o)); if (r) paint(pv, r); };
+      add(box, [
+        h('div', { class: 'msg info' }, `${pv.fileName}: ${pv.range.days} días con ventas, del ${fd(pv.range.first)} al ${fd(pv.range.last)}.`),
+        h('div', { class: 'form' },
+          field('Operación', inp({ list: 'cashOps', value: o.operation, placeholder: 'Ej. Monclova', onchange: e => { o.operation = e.target.value; replan(); } })),
+          field('Desde', inp({ type: 'date', value: o.from, onchange: e => { o.from = e.target.value; replan(); } })),
+          field('Hasta', inp({ type: 'date', value: o.to, onchange: e => { o.to = e.target.value; replan(); } })),
+          field('IVA', sel([['IVA16', 'IVA 16% incluido'], ['IVA0', 'Tasa 0%'], ['EXENTO', 'Exento']], o.tax, { onchange: e => { o.tax = e.target.value; } })),
+          field('Efectivo entra a', sel(banks.map(b => [b.id, b.name]), o.cashBankId, { onchange: e => { o.cashBankId = e.target.value; } })),
+          field('Tarjeta (vauchers) entra a', sel(cardBanks.map(b => [b.id, b.name]), o.cardBankId, { onchange: e => { o.cardBankId = e.target.value; } })),
+          field('Tipo de tarjeta', sel([['04', 'Tarjeta de crédito'], ['28', 'Tarjeta de débito']], o.cardMethod, { onchange: e => { o.cardMethod = e.target.value; } }))),
+        plan.items.length ? h('div', { class: 'tw' }, h('table', { class: 't' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Mes'), h('th', { class: 'n' }, 'Días'), h('th', { class: 'n' }, 'Efectivo'), h('th', { class: 'n' }, 'Tarjeta'), h('th', { class: 'n' }, 'Ya cargadas'))),
+          h('tbody', {}, plan.months.map(m => h('tr', {}, h('td', {}, `${M[+m.month.slice(5) - 1]} ${m.month.slice(0, 4)}`), h('td', { class: 'n' }, m.days), h('td', { class: 'n' }, money(m.cash)), h('td', { class: 'n' }, money(m.card)), h('td', { class: 'n muted' }, m.already || '')))),
+          h('tfoot', {}, h('tr', {}, h('td', {}, 'Total por registrar'), h('td'), h('td', { class: 'n' }, money(plan.cash)), h('td', { class: 'n' }, money(plan.card)), h('td', { class: 'n muted' }, plan.existing || ''))))) : h('div', { class: 'muted' }, 'No hay ventas en esas fechas.'),
+        h('p', { class: 'muted small' }, 'Se registra una venta por día y forma de cobro: EFECTIVO como venta en efectivo y VAUCHERS como venta con tarjeta. CONSUMO REAL no entra (se le factura al cliente) ni los GASTOS. Los días que ya se importaron se brincan, así que puedes subir el mismo Excel cada semana.'),
+        h('div', { class: 'actions end' },
+          h('button', { class: 'btn', type: 'button', onclick: () => { o.token = null; clear(box); add(box, [pick]); } }, 'Cancelar'),
+          h('button', { class: 'btn primary', type: 'button', disabled: !plan.newCount, onclick: async e => {
+            if (!o.operation) return toast('Escribe la operación.', true);
+            e.target.disabled = true; e.target.textContent = 'Registrando…';
+            const r = await act(() => post('/api/acc/cash-sales/import', o));
+            if (r) { toast(`${r.created} ventas registradas${r.skipped ? ` · ${r.skipped} ya estaban` : ''}${r.errors.length ? ` · ${r.errors.length} con error` : ''}.`, !!r.errors.length); if (r.errors.length) console.warn(r.errors); render(); }
+            else { e.target.disabled = false; e.target.textContent = `Registrar ${plan.newCount} ventas`; }
+          } }, plan.newCount ? `Registrar ${plan.newCount} ventas (${money(plan.cash + plan.card)})` : 'Nada nuevo por registrar')),
+      ]);
+    };
+    const go2 = async () => {
+      if (!fileI.files[0]) return toast('Elige el Excel de ventas.', true);
+      const fdx = new FormData(); fdx.append('file', fileI.files[0]); fdx.append('from', o.from); fdx.append('to', o.to);
+      const pv = await act(() => post('/api/acc/cash-sales/import/preview', fdx));
+      if (!pv) return;
+      o.token = pv.token; o.operation = pv.operation || (ops.length === 1 ? ops[0] : '');
+      paint(pv, pv.plan);
+    };
+    const pick = h('div', { class: 'filters' }, fileI, h('button', { class: 'btn', type: 'button', onclick: go2 }, 'Revisar Excel'), h('span', { class: 'muted small' }, 'El Excel de ventas diarias de la planta (columnas EFECTIVO y VAUCHERS).'));
+    add(box, [pick]);
+    return h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Importar Excel de ventas')), box);
+  }
 
   /* ================= CASH PURCHASES ================= */
   route(/^compras-efectivo$/, async (m, q) => {
