@@ -822,13 +822,19 @@
           h('button', { class: 'btn sm', type: 'button', onclick: () => copy(msg(v), 'Mensaje copiado: pégalo en WhatsApp o correo.') }, 'Copiar mensaje'),
           h('a', { class: 'btn sm quiet', href: v.link, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir'),
           canEdit() ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-            if (v.hasPassword && !(await confirmDlg(`¿Nueva contraseña para ${v.name}?`, 'La contraseña actual deja de funcionar y su sesión se cierra. La nueva se muestra una sola vez.', 'Generar contraseña'))) return;
+            if (v.hasPassword && !(await confirmDlg(`¿Nueva contraseña para ${v.name}?`, 'La contraseña actual deja de funcionar y su sesión se cierra. Después puedes volver a consultarla con Ver contraseña.', 'Generar contraseña'))) return;
             const r = await act(() => post(`/api/acc/portal/${v.id}/credentials`, {}));
             if (!r) return;
             await dialog('Acceso del proveedor', h('div', { class: 'kv' }, h('dt', {}, 'Proveedor'), h('dd', {}, r.name), h('dt', {}, 'Portal'), h('dd', {}, v.login), h('dt', {}, 'Su enlace'), h('dd', {}, v.link), h('dt', {}, 'Usuario'), h('dd', { class: 'mono' }, r.username), h('dt', {}, 'Contraseña'), h('dd', { class: 'mono' }, r.password)),
               [{ label: 'Copiar todo', run: async () => { await copy(`Portal de proveedores Grupo AVE\n${v.link}\nUsuario: ${r.username}\nContraseña: ${r.password}\nCada factura debe ser para una sola planta; si entregaste en varias, haz una factura para cada una.`, 'Copiado.'); return false; } }, { label: 'Listo', primary: true }]);
             render();
           } }, v.hasPassword ? 'Nueva contraseña' : 'Crear acceso') : null,
+          ME.isAdmin && v.hasPassword ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+            const r = await act(() => get(`/api/acc/portal/${v.id}/password`)); if (!r) return;
+            await dialog('Contraseña del proveedor', h('div', { class: 'stack' }, h('div', { class: 'kv' }, h('dt', {}, 'Proveedor'), h('dd', {}, r.name), h('dt', {}, 'Usuario'), h('dd', { class: 'mono' }, r.username), h('dt', {}, 'Contraseña'), h('dd', { class: 'mono' }, r.password)),
+              r.changedByVendor ? h('p', { class: 'muted small' }, `La cambió el proveedor el ${fts(r.changedByVendor)}.`) : null, h('p', { class: 'muted small' }, 'Queda registrado en la bitácora que la consultaste.')),
+              [{ label: 'Copiar', run: async () => { await copy(`Usuario: ${r.username}\nContraseña: ${r.password}`, 'Copiado.'); return false; } }, { label: 'Listo', primary: true }]);
+          } }, 'Ver contraseña') : null,
           canEdit() ? h('button', { class: 'btn sm quiet', type: 'button', onclick: async () => { if (await confirmDlg('¿Cambiar el enlace?', 'El enlace anterior deja de funcionar. Úsalo si el proveedor lo compartió por error.', 'Cambiar enlace', true)) { if (await act(() => post(`/api/acc/portal/${v.id}/regenerate`), 'Enlace nuevo creado.')) render(); } } }, 'Nuevo enlace') : null,
           canEdit() ? h('button', { class: 'btn sm quiet', type: 'button', onclick: async () => { if (await act(() => post(`/api/acc/portal/${v.id}/${v.enabled ? 'disable' : 'enable'}`, { region: v.region }), v.enabled ? 'Acceso pausado.' : 'Acceso reactivado.')) render(); } }, v.enabled ? 'Pausar' : 'Reactivar') : null) },
       ], data.vendors, { empty: 'Aún no hay proveedores en el portal.' }));

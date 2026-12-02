@@ -20,6 +20,11 @@ const WORDS = ['naranja', 'tortuga', 'ventana', 'canela', 'tomate', 'girasol', '
 const pick = () => WORDS[crypto.randomInt(WORDS.length)];
 const twoWords = () => { let a = pick(), b = pick(); while (b === a) b = pick(); return `${a}.${b}`; };
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 64).toString('hex');
+/* So the admin can look a supplier's password up later, a copy is kept encrypted (AES-256-GCM, key from SESSION_SECRET);
+   sign-in still checks the hash. Passwords set before this existed can't be shown: generate a new one. */
+const PW_KEY = crypto.createHash('sha256').update('portal-pw:' + (process.env.SESSION_SECRET || 'dev')).digest();
+function sealPw(pw) { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', PW_KEY, iv); const enc = Buffer.concat([c.update(String(pw), 'utf8'), c.final()]); return [iv, c.getAuthTag(), enc].map(x => x.toString('base64')).join('.'); }
+function openPw(sealed) { try { const [iv, tag, enc] = String(sealed).split('.').map(x => Buffer.from(x, 'base64')); const d = crypto.createDecipheriv('aes-256-gcm', PW_KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(enc), d.final()]).toString('utf8'); } catch (e) { return null; } }
 
 module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret }) {
   const upload = multer({ storage: multer.memoryStorage(), limits: { files: 21, fileSize: 15 * 1024 * 1024 } });
@@ -91,7 +96,7 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
     if (!crypto.timingSafeEqual(Buffer.from(hashPw(String(cur || '').trim().toLowerCase(), a.salt), 'hex'), Buffer.from(a.hash, 'hex'))) return res.status(400).json({ error: 'La contraseña actual no es correcta.' });
     const n = String(next || '').trim().toLowerCase();
     if (n.length < 8) return res.status(400).json({ error: 'La contraseña nueva debe tener al menos 8 caracteres.' });
-    a.salt = crypto.randomBytes(16).toString('hex'); a.hash = hashPw(n, a.salt); a.ver = crypto.randomBytes(6).toString('hex'); a.changedByVendor = new Date().toISOString();
+    a.salt = crypto.randomBytes(16).toString('hex'); a.hash = hashPw(n, a.salt); a.sealed = sealPw(n); a.ver = crypto.randomBytes(6).toString('hex'); a.changedByVendor = new Date().toISOString();
     getBooks().log(`Proveedor: ${req.vendor.name}`, 'cambió su contraseña', 'portal', req.vendor.id, '');
     getBooks().save(); setSession(res, req.vendor); res.json({ ok: true });
   });
@@ -206,7 +211,7 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
   const base = req => publicUrl || (req.protocol + '://' + req.get('host'));
   const newToken = () => crypto.randomBytes(24).toString('base64url');
   const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 32);
-  function setPassword(p, pw) { const a = p.portal.account; a.salt = crypto.randomBytes(16).toString('hex'); a.hash = hashPw(pw, a.salt); a.ver = crypto.randomBytes(6).toString('hex'); a.set = new Date().toISOString(); }
+  function setPassword(p, pw) { const a = p.portal.account; a.salt = crypto.randomBytes(16).toString('hex'); a.hash = hashPw(pw, a.salt); a.sealed = sealPw(pw); a.ver = crypto.randomBytes(6).toString('hex'); a.set = new Date().toISOString(); }
   return {
     list(req) {
       const b = getBooks();
@@ -214,7 +219,7 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
         const docs = b.db.docs.filter(d => d.partnerId === p.id && d.portal);
         const last = docs.map(d => d.portal.at).sort().pop() || null, acc = p.portal.account || null;
         return { test: !!p.portal.test, id: p.id, name: p.name, rfc: p.rfc, terms: p.terms, region: p.portal.region, enabled: !!p.portal.enabled, link: `${base(req)}/proveedor/${p.portal.token}`, login: `${base(req)}/proveedores`,
-          username: acc ? acc.username : '', hasPassword: !!(acc && acc.hash), lastLogin: acc ? acc.lastLogin || null : null, changedByVendor: !!(acc && acc.changedByVendor), uploads: docs.length, pending: docs.filter(d => d.state === 'draft').length, last };
+          username: acc ? acc.username : '', hasPassword: !!(acc && acc.hash), canShow: !!(acc && acc.sealed), lastLogin: acc ? acc.lastLogin || null : null, changedByVendor: !!(acc && acc.changedByVendor), uploads: docs.length, pending: docs.filter(d => d.state === 'draft').length, last };
       }).sort((a, c) => a.name.localeCompare(c.name, 'es'));
     },
     enable(req, partnerId, region, user, test) {
@@ -227,6 +232,15 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
     },
     disable(partnerId, user) { const b = getBooks(), p = b.partner(partnerId); if (p && p.portal) { p.portal.enabled = false; b.log(user, 'pausó el acceso al portal', 'contacto', p.id, p.name); } return p; },
     regenerate(partnerId, user) { const b = getBooks(), p = b.partner(partnerId); if (p && p.portal) { p.portal.token = newToken(); b.log(user, 'cambió el enlace del portal', 'contacto', p.id, p.name); } return p; },
+    /* the admin looks up a supplier's current password (logged) */
+    password(partnerId, user) {
+      const b = getBooks(), p = b.partner(partnerId), a = p && p.portal && p.portal.account;
+      if (!a || !a.hash) { const e = new Error('Este proveedor todavía no tiene contraseña.'); e.status = 404; throw e; }
+      const pw = a.sealed ? openPw(a.sealed) : null;
+      if (!pw) { const e = new Error('Esta contraseña se creó antes de que se guardaran para consulta. Genera una nueva para poder verla después.'); e.status = 404; throw e; }
+      b.log(user, 'vio la contraseña del portal', 'contacto', p.id, p.name);
+      return { id: p.id, name: p.name, username: a.username, password: pw, changedByVendor: a.changedByVendor || null };
+    },
     /* create the account if missing (username from the request or the name) and set a fresh two-word password; returns it once */
     credentials(partnerId, wantUser, user, wantPw) {
       const b = getBooks(), p = b.partner(partnerId);

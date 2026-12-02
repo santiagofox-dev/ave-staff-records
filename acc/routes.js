@@ -208,6 +208,7 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
     return { id: p.id };
   }));
   app.post('/api/acc/portal/:id/disable', W(req => { portal.disable(req.params.id, who(req)); return { ok: true }; }));
+  app.get('/api/acc/portal/:id/password', (req, res) => { if (!isAdmin(req)) return res.status(403).json({ error: 'Solo quien administra usuarios puede ver las contraseñas de proveedores.' }); try { const r = portal.password(req.params.id, who(req)); books.save(); res.set('Cache-Control', 'no-store'); res.json(r); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } });
   app.post('/api/acc/portal/:id/credentials', W(req => portal.credentials(req.params.id, (req.body || {}).username, who(req), (req.body || {}).password)));
   app.post('/api/acc/portal/:id/regenerate', W(req => { portal.regenerate(req.params.id, who(req)); return { ok: true }; }));
 
