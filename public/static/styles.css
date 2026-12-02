@@ -109,6 +109,8 @@ a.report:hover{filter:brightness(.97)}
 .report .dl{font-family:var(--f-mono);font-size:12px;font-weight:500;color:var(--accent);white-space:nowrap;text-decoration:none}
 .cal-pick{display:flex;gap:8px;align-items:center}
 .cal-pick input{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:3px 6px;font-size:13px}
+.cal-pick .chk-inline{display:inline-flex;gap:5px;align-items:center;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.cal-pick .chk-inline input{width:15px;height:15px;padding:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
 /* employee file sheet */

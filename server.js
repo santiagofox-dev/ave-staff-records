@@ -361,6 +361,14 @@ app.get('/reports/weekly.pdf', (req, res) => {
   reports.weekly(res, empList(), w);
 });
 app.get('/reports/past-due.pdf', (req, res) => reports.pastDue(res, empList()));
+app.get('/reports/expedientes.xlsx', async (req, res, next) => {
+  try {
+    const today = reports.todayISO(), wb = require('./expedientes-xlsx').build(Object.values(state.employees), today, { bajas: req.query.bajas === '1' });
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.set('Content-Disposition', `attachment; filename="Expedientes_${today}.xlsx"`);
+    await wb.xlsx.write(res); res.end();
+  } catch (e) { next(e); }
+});
 app.get('/reports/calendar.pdf', (req, res) => {
   const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.month || '') ? req.query.month : reports.todayISO().slice(0, 7);
   reports.calendar(res, empList(), m);

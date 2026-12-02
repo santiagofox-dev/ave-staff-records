@@ -507,9 +507,11 @@ function syncReports() {
   $('#rWeekly').href = '/reports/weekly.pdf?days=' + win;
   $('#rWeeklyS').textContent = `Vencidas, por vencer en ${win} días y cumpleaños`;
   $('#rCal').href = '/reports/calendar.pdf?month=' + ($('#rMonth').value || '');
+  if ($('#rXls')) $('#rXls').href = '/reports/expedientes.xlsx' + ($('#rXlsBajas').checked ? '?bajas=1' : '');
 }
 { const t = new Date(); $('#rMonth').value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; }
 $('#rMonth').addEventListener('change', syncReports);
+$('#rXlsBajas').addEventListener('change', syncReports);
 syncReports();
 $('#win').addEventListener('change', () => { win = +$('#win').value; try { localStorage.setItem('ave-win', String(win)); } catch (e) {} syncReports(); render(); });
 
