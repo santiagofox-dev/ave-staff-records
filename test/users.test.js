@@ -12,7 +12,7 @@ test('users get tools one by one; old roles are read as tools', () => {
   const U = require('../users')(dir);
   const L = U.list();
   assert.deepStrictEqual(L[0].tools, ['expedientes']);
-  assert.deepStrictEqual(L[1].tools, ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'usuarios']);
+  assert.deepStrictEqual(L[1].tools, ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'nomina', 'usuarios']);
   assert.strictEqual(L[1].roleLabel, 'Acceso completo');
   assert.deepStrictEqual(L[2].tools, ['expedientes', 'contabilidad:ver']);
   // everything but Usuarios

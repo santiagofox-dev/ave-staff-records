@@ -109,7 +109,7 @@ function report(books, weekIn) {
   for (const s of S) for (const p of s.plants) siteOfPlant[p] = s.id;
   const { amounts, from } = budgetFor(books, week);
   const cell = {};
-  const get = (site, cat) => { const k = site + '|' + cat; return cell[k] = cell[k] || { paid: 0, manual: 0, items: [] }; };
+  const get = (site, cat) => { const k = site + '|' + cat; return cell[k] = cell[k] || { paid: 0, manual: 0, payroll: 0, items: [] }; };
   const catOf = (d, p) => (d && d.budgetCat) || (p && p.budgetCat) || 'sin';
   const siteOfPartner = p => { const ss = [...new Set((p && p.plants || []).map(x => siteOfPlant[x]).filter(Boolean))]; return ss.length === 1 ? ss[0] : null; };
   const siteOfDoc = (d, p) => { const pl = books.plantOf(d); return pl ? siteOfPlant[pl] || 'otras' : siteOfPartner(p) || 'sin'; };
@@ -154,15 +154,22 @@ function report(books, weekIn) {
   // manual entries (nómina, IMSS, …)
   const manual = store(books).spend.filter(e => e.date >= week && e.date <= end);
   for (const e of manual) { const c = get(e.site, e.cat); c.manual = r2(c.manual + e.amount); }
+  // nómina loaded in the Nómina section: neto + vales paid this week, by the plant of each department
+  const payItems = books.payroll ? books.payroll.forBudgetWeek(week) : [];
+  for (const it of payItems) {
+    const site = it.plant === '__admin' ? 'admin' : it.plant ? siteOfPlant[it.plant] || 'otras' : 'sin';
+    const c = get(site, 'nomina'); c.payroll = r2(c.payroll + it.amount);
+    c.items.push({ kind: 'nomina', id: it.periodId, number: `Nómina ${it.kind ? it.kind.toLowerCase() + ' ' : ''}${it.periodNo || ''}`.trim(), date: it.date, partner: it.dept, doc: `${it.people} empleados${it.paid ? '' : ' · pago programado'}`, plant: it.plant, amount: it.amount });
+  }
   const out = [];
-  for (const s of [...S, { id: 'otras', name: 'Otras plantas (sin sucursal)', plants: [] }, { id: 'sin', name: 'Sin planta asignada', plants: [] }]) {
+  for (const s of [...S, { id: 'admin', name: 'Administración', plants: [] }, { id: 'otras', name: 'Otras plantas (sin sucursal)', plants: [] }, { id: 'sin', name: 'Sin planta asignada', plants: [] }]) {
     const bud = amounts[s.id] || {};
     const cats = [...CATS.map(c => c[0]), 'sin'].filter(k => bud[k] || cell[s.id + '|' + k]);
-    if (!cats.length && (s.id === 'otras' || s.id === 'sin')) continue;
+    if (!cats.length && (s.id === 'otras' || s.id === 'sin' || s.id === 'admin')) continue;
     const rows = cats.map(k => {
-      const c = cell[s.id + '|' + k] || { paid: 0, manual: 0, items: [] };
-      const budget = r2(bud[k] || 0), spent = r2(c.paid + c.manual);
-      return { cat: k, label: CAT_LABEL[k], budget, paid: c.paid, manual: c.manual, spent, available: r2(budget - spent), pct: budget ? Math.round(spent / budget * 100) : null, items: c.items.sort((a, b) => a.date.localeCompare(b.date)) };
+      const c = cell[s.id + '|' + k] || { paid: 0, manual: 0, payroll: 0, items: [] };
+      const budget = r2(bud[k] || 0), spent = r2(c.paid + c.manual + c.payroll);
+      return { cat: k, label: CAT_LABEL[k], budget, paid: c.paid, manual: c.manual, payroll: c.payroll, spent, available: r2(budget - spent), pct: budget ? Math.round(spent / budget * 100) : null, items: c.items.sort((a, b) => a.date.localeCompare(b.date)) };
     });
     const t = rows.reduce((a, r) => ({ budget: a.budget + r.budget, spent: a.spent + r.spent }), { budget: 0, spent: 0 });
     out.push({ id: s.id, name: s.name, plants: s.plants, rows, totals: { budget: r2(t.budget), spent: r2(t.spent), available: r2(t.budget - t.spent), pct: t.budget ? Math.round(t.spent / t.budget * 100) : null } });

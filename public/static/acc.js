@@ -955,11 +955,14 @@
     const quick = (label, f, t) => h('button', { class: 'chipb' + (st.from === f && st.to === t ? ' on' : ''), type: 'button', onclick: () => go('plantas', { from: f, to: t }) }, label);
     const d0 = new Date(today() + 'T12:00:00'), ymd = x => x.toISOString().slice(0, 10);
     const pm = new Date(d0.getFullYear(), d0.getMonth() - 1, 1), pmEnd = new Date(d0.getFullYear(), d0.getMonth(), 0);
-    const max = Math.max(1, ...r.plants.map(p => p.total));
+    const payBy = Object.fromEntries((r.payroll || []).map(x => [x.plant, x]));
+    for (const x of r.payroll || []) if (!r.plants.some(p => p.plant === x.plant)) r.plants.push({ plant: x.plant, city: x.plant === 'Administración' ? '' : (PLANTS().find(c => c.plants.includes(x.plant)) || {}).city || '', count: 0, subtotal: 0, taxes: 0, total: 0, vendors: [], docs: [] });
+    const payTotal = (r.payroll || []).reduce((a, x) => a + x.cost, 0);
+    const max = Math.max(1, ...r.plants.map(p => p.total + ((payBy[p.plant] || {}).cost || 0)));
     // every plant is a place to drop facturas, even with nothing this period
     if (canEdit()) for (const c of PLANTS()) for (const pl of c.plants) if (!r.plants.some(p => p.plant === pl)) r.plants.push({ plant: pl, city: c.city, count: 0, subtotal: 0, taxes: 0, total: 0, vendors: [], docs: [] });
     if (canEdit() && !r.plants.some(p => p.plant === 'Sin planta')) r.plants.push({ plant: 'Sin planta', city: '', count: 0, subtotal: 0, taxes: 0, total: 0, vendors: [], docs: [] });
-    const order = PLANTS().flatMap(c => c.plants); r.plants.sort((a, b) => (a.plant === 'Sin planta') - (b.plant === 'Sin planta') || order.indexOf(a.plant) - order.indexOf(b.plant));
+    const order = [...PLANTS().flatMap(c => c.plants), 'Administración']; r.plants.sort((a, b) => (a.plant === 'Sin planta') - (b.plant === 'Sin planta') || order.indexOf(a.plant) - order.indexOf(b.plant));
     const sel_ = pvState.sel, ql = pvState.q.toLowerCase();
     let dragLabel = '';
     const allIds = new Set(r.plants.flatMap(p => (p.docs || []).map(d => d.id))); for (const id of [...sel_]) if (!allIds.has(id)) sel_.delete(id);
@@ -987,8 +990,9 @@
     const cards = r.plants.map(p => {
       const docs = (p.docs || []).filter(d => !ql || (d.partner + ' ' + d.ref).toLowerCase().includes(ql));
       const card = h('div', { class: 'plantcard' + (p.plant === 'Sin planta' ? ' none' : '') + (p.count ? '' : ' empty') },
-        h('div', { class: 'ph' }, h('div', {}, h('b', {}, p.plant), p.city ? h('span', { class: 'muted small' }, ' · ' + p.city) : null), h('b', { class: 'amt' }, money(p.total))),
-        h('div', { class: 'pbar' }, h('i', { 'data-w': Math.round(p.total / max * 100) })),
+        h('div', { class: 'ph' }, h('div', {}, h('b', {}, p.plant), p.city ? h('span', { class: 'muted small' }, ' · ' + p.city) : null), h('b', { class: 'amt' }, money(p.total + ((payBy[p.plant] || {}).cost || 0)))),
+        h('div', { class: 'pbar' }, h('i', { 'data-w': Math.round((p.total + ((payBy[p.plant] || {}).cost || 0)) / max * 100) })),
+        payBy[p.plant] ? h('div', { class: 'small' }, h('a', { href: '/nomina' }, 'Nómina'), `: ${money(payBy[p.plant].cost)} costo empresa · ${payBy[p.plant].periods} semana${payBy[p.plant].periods === 1 ? '' : 's'}`, p.total ? ` · Facturas: ${money(p.total)}` : '') : null,
         h('div', { class: 'muted small' }, p.count ? `${p.count} factura${p.count === 1 ? '' : 's'} · subtotal ${money(p.subtotal)} · impuestos ${money(p.taxes)}` : (canEdit() ? 'Sin facturas. Arrastra aquí para mover.' : 'Sin facturas.')),
         pvState.list ? (docs.length ? h('ul', { class: 'pdl' }, docs.map(d => docRowEl(d, p))) : (p.count && ql ? h('div', { class: 'muted small' }, 'Ninguna coincide con la búsqueda.') : null))
           : h('ul', { class: 'pv' }, p.vendors.slice(0, 6).map(v => h('li', {}, h('span', {}, v.name), h('span', { class: 'n' }, money(v.total))))),
@@ -1010,11 +1014,11 @@
       h('button', { class: 'btn sm danger quiet', type: 'button', onclick: () => eraseMany([...sel_], '', () => { sel_.clear(); render(); }) }, 'Eliminar'),
       h('button', { class: 'btn sm quiet', type: 'button', onclick: () => { sel_.clear(); render(); } }, 'Quitar selección'))) : null;
     const node = h('div', { class: 'stack' },
-      phead('Gasto por planta', 'Compras publicadas (facturas de proveedor menos notas de crédito) cargadas a cada planta. Una factura va a la planta elegida en ella o, si el proveedor surte una sola planta, a esa.'),
+      phead('Gasto por planta', 'Compras publicadas (facturas de proveedor menos notas de crédito) cargadas a cada planta, más el costo de la nómina cargada en Nómina (semanas que terminan en el periodo). Una factura va a la planta elegida en ella o, si el proveedor surte una sola planta, a esa.'),
       h('div', { class: 'filters' }, inp({ type: 'date', value: st.from, onchange: e => go('plantas', { ...st, from: e.target.value }) }), h('span', { class: 'muted' }, 'a'), inp({ type: 'date', value: st.to, onchange: e => go('plantas', { ...st, to: e.target.value }) }),
         quick('Este mes', mStart, today()), quick('Mes pasado', ymd(pm), ymd(pmEnd)), quick('Este año', today().slice(0, 4) + '-01-01', today())),
       r.unassignedCount ? h('div', { class: 'msg bad' }, `${r.unassignedCount} factura${r.unassignedCount === 1 ? '' : 's'} sin planta en este periodo. Asigna planta a sus proveedores en Contactos, o elígela en cada factura.`) : null,
-      h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('span', {}, 'Total del periodo'), h('b', {}, money(r.total)), h('span', {}, `Subtotal ${money(r.subtotal)}`)), r.cities.map(c => h('div', { class: 'kpi' }, h('span', {}, c.city), h('b', {}, money(c.total)), h('span', {}, `${c.count} facturas`)))),
+      h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('span', {}, payTotal ? 'Facturas del periodo' : 'Total del periodo'), h('b', {}, money(r.total)), h('span', {}, `Subtotal ${money(r.subtotal)}`)), payTotal ? h('div', { class: 'kpi' }, h('span', {}, 'Nómina (costo empresa)'), h('b', {}, money(payTotal)), h('span', {}, `Total con nómina ${money(r.total + payTotal)}`)) : null, r.cities.map(c => h('div', { class: 'kpi' }, h('span', {}, c.city), h('b', {}, money(c.total)), h('span', {}, `${c.count} facturas`)))),
       h('div', { class: 'filters' },
         h('div', { class: 'chips' }, h('button', { class: 'chipb', type: 'button', 'aria-pressed': String(!pvState.list), onclick: () => { pvState.list = false; render(); } }, 'Resumen por proveedor'), h('button', { class: 'chipb', type: 'button', 'aria-pressed': String(pvState.list), onclick: () => { pvState.list = true; render(); } }, 'Ver y mover facturas')),
         pvState.list ? search : null,
@@ -1047,7 +1051,7 @@
         : st.rows.flatMap(row => {
           const o = row.budget ? row.spent > row.budget : false, key = st.id + '|' + row.cat, open = budState.open.has(key);
           const tr = h('tr', { class: 'click' + (o ? ' overrow' : '') + (row.cat === 'sin' ? ' warnrow' : '') },
-            h('td', {}, row.label, row.manual ? h('span', { class: 'muted small' }, ` · ${money(row.manual)} a mano`) : null),
+            h('td', {}, row.label, row.payroll ? h('span', { class: 'muted small' }, ` · ${money(row.payroll)} de Nómina`) : null, row.manual ? h('span', { class: 'muted small' }, ` · ${money(row.manual)} a mano`) : null),
             h('td', { class: 'n' }, row.budget ? money(row.budget) : '—'), h('td', { class: 'n' }, money(row.spent)),
             h('td', { class: 'n' + (row.available < 0 ? ' neg' : '') }, row.budget ? money(row.available) : ''),
             h('td', { class: 'barcell' }, row.budget ? [bar(row.pct, o), h('span', { class: 'small' + (o ? ' neg' : ' muted') }, row.pct + '%')] : null));
@@ -1081,6 +1085,7 @@
       if (x) { toast('Listo. ' + (x.followed || x.released ? learnMsg(x) : '') + ' Si fue un error, usa Deshacer (Ctrl+Z).'); render(); }
     };
     const budItem = (it, st, row) => {
+      if (it.kind === 'nomina') return h('li', { class: 'bi' }, h('div', { class: 'bil' }, h('a', { href: '/nomina' }, it.number), ` · ${fdm(it.date)} · ${it.partner} · ${it.doc} `, h('b', {}, money(it.amount)), h('span', { class: 'muted small' }, ' (de la lista de raya cargada en Nómina)')));
       const li = h('li', { class: 'bi', draggable: canEdit() && !!it.partnerId ? 'true' : 'false' },
         h('div', { class: 'bil' }, h('a', { href: '#/pago/' + it.id }, it.number), ` · ${fdm(it.date)} · `, it.docId ? h('a', { href: '#/doc/' + it.docId }, `${it.partner}${it.doc ? ' · ' + it.doc : ''}`) : `${it.partner} · ${it.doc}`, ' ', h('b', {}, money(it.amount)),
           it.catOwn ? h('span', { class: 'muted small' }, ' (concepto puesto en la factura)') : null),
@@ -1154,7 +1159,7 @@
         h('tfoot', {}, h('tr', {}, h('td', {}, h('b', {}, 'Total')), h('td', {}), h('td', { class: 'n' }, h('b', {}, money(F.totals.budget))), h('td', { class: 'n' }, h('b', {}, money(F.totals.spent))), h('td', { class: 'n' + (F.totals.available < 0 ? ' neg' : '') }, h('b', {}, money(F.totals.available))), h('td', {}))))) : null);
     const T = r.totals;
     return h('div', { class: 'stack' },
-      phead('Presupuesto semanal', 'Tope de gasto por sucursal. Cada pago a proveedor cuenta en la sucursal de la planta de la factura y en el concepto del proveedor; nómina, IMSS y otros se capturan a mano. Una factura solo aparece aquí cuando ya está pagada, en la semana de la fecha del pago. Para corregir: abre un concepto y cambia el concepto o la planta de cada factura, o arrástrala a otro concepto u otra sucursal.', tools),
+      phead('Presupuesto semanal', 'Tope de gasto por sucursal. Cada pago a proveedor cuenta en la sucursal de la planta de la factura y en el concepto del proveedor; la nómina llega sola de la lista de raya cargada en Nómina (neto y vales, en la semana en que se paga); IMSS y otros se capturan a mano. Una factura solo aparece aquí cuando ya está pagada, en la semana de la fecha del pago. Para corregir: abre un concepto y cambia el concepto o la planta de cada factura, o arrástrala a otro concepto u otra sucursal.', tools),
       h('div', { class: 'filters' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => go('presupuesto', { week: wkAdd(wk, -7) }) }, '← Semana anterior'),
         h('b', { class: 'wklabel' }, `Semana del ${fdm(wk)} al ${fdm(r.end)} ${r.end.slice(0, 4)}`),

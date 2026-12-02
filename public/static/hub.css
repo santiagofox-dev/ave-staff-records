@@ -22,7 +22,7 @@ body.hub{padding:0;background:var(--bg)}
 .tool{--tc:var(--accent);--tcbg:color-mix(in srgb,var(--tc) 12%,var(--surface));background:var(--surface);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;overflow:hidden;
   box-shadow:0 1px 2px rgba(16,20,26,.06),0 12px 32px -14px rgba(16,20,26,.22);transition:transform .18s ease,box-shadow .18s ease;min-width:0}
 .tool:hover{transform:translateY(-3px);box-shadow:0 1px 2px rgba(16,20,26,.06),0 22px 44px -16px rgba(16,20,26,.32)}
-.tool.t-exp{--tc:var(--bday)} .tool.t-com{--tc:var(--accent)} .tool.t-acc{--tc:var(--ok)} .tool.t-asi{--tc:#2f6fb3}
+.tool.t-exp{--tc:var(--bday)} .tool.t-com{--tc:var(--accent)} .tool.t-acc{--tc:var(--ok)} .tool.t-asi{--tc:#2f6fb3} .tool.t-nom{--tc:#7a4fb0}
 .tool-head{display:flex;gap:14px;align-items:center;padding:20px 20px 16px;border-top:5px solid var(--tc);text-decoration:none;color:inherit}
 .tool-ic{width:48px;height:48px;border-radius:14px;background:var(--tcbg);color:var(--tc);display:grid;place-items:center;flex:none}
 .tool-ic svg{width:26px;height:26px}

@@ -5,11 +5,11 @@ const path = require('path');
 const crypto = require('crypto');
 
 /* Each user has the tools they may open, chosen one by one:
-     expedientes · comidas · asistencia · contabilidad (edit) or contabilidad:ver (read only) · usuarios
+     expedientes · comidas · asistencia · contabilidad (edit) or contabilidad:ver (read only) · nomina · usuarios
    Old users stored roles (admin / contador / consulta / personal); they are read as the matching tools. */
-const TOOLS = { expedientes: 'Expedientes', comidas: 'Comidas', asistencia: 'Asistencia', contabilidad: 'Contabilidad', 'contabilidad:ver': 'Contabilidad (solo ver)', usuarios: 'Usuarios y permisos' };
+const TOOLS = { expedientes: 'Expedientes', comidas: 'Comidas', asistencia: 'Asistencia', contabilidad: 'Contabilidad', 'contabilidad:ver': 'Contabilidad (solo ver)', nomina: 'Nómina', usuarios: 'Usuarios y permisos' };
 const ORDER = Object.keys(TOOLS);
-const ALL = ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'usuarios'];
+const ALL = ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'nomina', 'usuarios'];
 const FROM_ROLE = { admin: ALL, contador: ['contabilidad'], consulta: ['contabilidad:ver'], personal: ['expedientes'] };
 function clean(list) {
   let t = ORDER.filter(k => list.includes(k));

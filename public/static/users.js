@@ -14,9 +14,10 @@
     { k: 'comidas', label: 'Comidas', desc: 'Nuevos ingresos (DELPHI), Meal Counter y comidas por horario.' },
     { k: 'asistencia', label: 'Asistencia', desc: 'Revisión semanal de asistencia, checadores y vacaciones por confirmar.' },
     { k: 'contabilidad', label: 'Contabilidad', desc: 'Facturas, pagos, presupuesto, proveedores y reportes.', modes: [['contabilidad', 'Puede editar'], ['contabilidad:ver', 'Solo ver']] },
+    { k: 'nomina', label: 'Nómina', desc: 'Lista de raya semanal, sueldos por empleado y costo de nómina por planta. Se sincroniza con Contabilidad.' },
     { k: 'usuarios', label: 'Usuarios y permisos', desc: 'Crear usuarios y decidir qué herramientas abre cada uno.', warn: true },
   ];
-  const ALL = ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'usuarios'];
+  const ALL = ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'nomina', 'usuarios'];
   const hasT = (tools, k) => k === 'contabilidad' ? tools.includes('contabilidad') || tools.includes('contabilidad:ver') : tools.includes(k);
   const tlabel = tools => ALL.every(k => tools.includes(k)) ? ['Acceso completo'] : TOOL_INFO.filter(t => hasT(tools, t.k)).map(t => t.k === 'contabilidad' && !tools.includes('contabilidad') ? 'Contabilidad (solo ver)' : t.label);
   const api = async (m, u, b) => { const r = await (window.aveFetch || fetch)(u, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); if (r.status === 401) location.href = '/login'; const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Error ' + r.status); return j; };
@@ -61,7 +62,7 @@
       paint();
     };
     const roleSel = h('fieldset', { class: 'rolechecks' }, h('legend', {}, 'Herramientas que puede abrir'),
-      h('div', { class: 'presets' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { v.tools = ['expedientes', 'comidas', 'asistencia', 'contabilidad']; paint(); } }, 'Todo menos Usuarios'),
+      h('div', { class: 'presets' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { v.tools = ['expedientes', 'comidas', 'asistencia', 'contabilidad', 'nomina']; paint(); } }, 'Todo menos Usuarios'),
         h('button', { class: 'btn sm', type: 'button', onclick: () => { v.tools = ALL.slice(); paint(); } }, 'Acceso completo'),
         h('button', { class: 'btn sm', type: 'button', onclick: () => { v.tools = []; paint(); } }, 'Ninguna')),
       TOOL_INFO.map(t => {

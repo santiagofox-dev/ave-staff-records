@@ -8,6 +8,7 @@ const { importFiles } = require('./importer');
 
 module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, portal }) {
   const books = new Books(path.join(DATA_DIR, 'acc'), { rfc });
+  const PAY = books.payroll = require('./payroll')(books);
   let pdf = null;
   try { const x = require('../extract'); pdf = { text: x.pdfText, layout: x.pdfLayoutText }; } catch (e) { pdf = null; }
 
@@ -146,7 +147,7 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   app.put('/api/acc/budget/food', W(req => { const b = req.body || {}; const week = /^\d{4}-\d{2}-\d{2}$/.test(b.week || '') ? BUD.mondayOf(b.week) : null; const r = books.undoable(r => `Presupuesto de comida semana ${r.weekNo || r.week}`, who(req), () => FOOD.save(books, b.text, who(req), todayCJ(), week)); return BUD.report(books, r.week); }));
   app.delete('/api/acc/budget/food/:week', W(req => { books.undoable('Borrar presupuesto de comida', who(req), () => FOOD.remove(books, req.params.week, who(req))); return { ok: true }; }));
   app.get('/api/acc/budget/available', R(req => BUD.availableFor(books, req.query.partner, req.query.date)));
-  app.get('/api/acc/plant-spend', R(req => books.plantSpend(req.query.from || '', req.query.to || '')));
+  app.get('/api/acc/plant-spend', R(req => ({ ...books.plantSpend(req.query.from || '', req.query.to || ''), payroll: PAY.byPlant(req.query.from || '', req.query.to || '') })));
   app.post('/api/acc/docs/:id/erase', W(req => books.eraseDoc(req.params.id, who(req))));
   app.post('/api/acc/docs/erase', W(req => books.eraseDocs((req.body || {}).ids, who(req), String((req.body || {}).reason || '').slice(0, 200))));
   app.post('/api/acc/docs/bulk-post', W(req => {
@@ -419,5 +420,33 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
     if (err && err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     next(err);
   });
+  /* ---------- Nómina (its own section, permission "nomina"; the data lives in the books so it syncs) ---------- */
+  const NW = fn => (req, res, next) => { try { const out = fn(req, res); books.save(); if (out !== undefined) res.json(out); } catch (e) { next(e); } };
+  const NR = fn => (req, res, next) => { try { res.json(fn(req, res)); } catch (e) { next(e); } };
+  const payUp = multer({ storage: multer.memoryStorage(), limits: { files: 1, fileSize: 25 * 1024 * 1024 } }).single('file');
+  app.get('/nomina', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'nomina.html')));
+  app.get('/api/nomina', NR(() => ({ ...PAY.list(), matrix: PAY.matrix(10) })));
+  app.get('/api/nomina/:id', NR(req => PAY.get(req.params.id)));
+  app.post('/api/nomina', (req, res, next) => payUp(req, res, async e => {
+    if (e) return res.status(400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? 'El archivo pesa más de 25 MB.' : 'No se pudo leer el archivo.' });
+    if (!req.file) return res.status(400).json({ error: 'Elige el Excel de la lista de raya.' });
+    try {
+      const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook();
+      try { await wb.xlsx.load(req.file.buffer); } catch (x) { return res.status(400).json({ error: 'El archivo no es un Excel .xlsx válido.' }); }
+      const ws = wb.worksheets.find(w => w.rowCount > 8) || wb.worksheets[0];
+      const rows = []; ws.eachRow({ includeEmpty: true }, (r, i) => { rows[i - 1] = r.values.slice(1); });
+      for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || [];
+      const out = PAY.load(rows, req.file.originalname, req.file.buffer, who(req));
+      books.save(); res.json(out);
+    } catch (x) { next(x); }
+  }));
+  app.delete('/api/nomina/:id', NW(req => { PAY.remove(req.params.id, who(req)); return { ok: true }; }));
+  app.post('/api/nomina/:id/pago', NW(req => PAY.pay(req.params.id, req.body || {}, who(req))));
+  app.delete('/api/nomina/:id/pago', NW(req => PAY.unpay(req.params.id, who(req))));
+  app.put('/api/nomina/:id/fecha-pago', NW(req => PAY.setPayDate(req.params.id, (req.body || {}).date, who(req))));
+  app.put('/api/nomina-plantas', NW(req => { const b = req.body || {}; return PAY.setMap(String(b.dept || '').slice(0, 120), String(b.plant || ''), who(req)); }));
+  app.get('/api/nomina/:id/archivo', (req, res) => { const f = PAY.filePath(req.params.id); if (!f || !fs.existsSync(f.path)) return res.status(404).send('No está el archivo.'); res.download(f.path, f.name); });
+  app.get('/api/nomina/:id/excel', async (req, res, next) => { try { const wb = require('./payroll-xlsx')(PAY.get(req.params.id)); res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.set('Content-Disposition', `attachment; filename="Nomina_${req.params.id}.xlsx"`); await wb.xlsx.write(res); res.end(); } catch (e) { next(e); } });
+
   return books;
 };

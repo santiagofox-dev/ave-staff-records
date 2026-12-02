@@ -19,6 +19,7 @@
     exp: [['circle', { cx: 9, cy: 8, r: 3.5 }], ['path', { d: 'M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5' }], ['path', { d: 'M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.7 2.6 3 5.2' }]],
     com: [['path', { d: 'M6 3v7a2 2 0 0 0 4 0V3M8 10v11' }], ['path', { d: 'M17 21V3c-2.2 1.3-3.5 3.8-3.5 7v3H17' }]],
     acc: [['path', { d: 'M4 20V10M10 20V4M16 20v-7M22 20H2' }]],
+    nom: [['rect', { x: '2.5', y: '6', width: '19', height: '12', rx: '2' }], ['circle', { cx: '12', cy: '12', r: '2.6' }], ['path', { d: 'M6 9.5v5M18 9.5v5' }]],
     asi: [['rect', { x: 4, y: 4, width: 16, height: 17, rx: 2 }], ['path', { d: 'M8 2.5v3M16 2.5v3M4 9.5h16' }], ['path', { d: 'M8.5 14.5l2.2 2.2 4.8-4.7' }]],
     go: [['path', { d: 'M5 12h14M13 6l6 6-6 6' }]],
   };
@@ -84,6 +85,15 @@
     ]);
   }
 
+  function nomina(t) {
+    const l = t.last;
+    return card('nom', 't-nom', 'Nómina', 'Lista de raya semanal y costo por planta.', '/nomina', [
+      h('div', { class: 'mets' }, met(l ? money(l.totals.cost) : '—', l ? `Costo empresa, semana ${l.periodNo || ''}` : 'Sube la primera lista de raya', 'tc'), met(l ? num(l.totals.people) : '—', 'Empleados en nómina'),
+        met(l ? money(l.totals.neto) : '—', 'Neto a pagar'), met(l ? (l.paid ? 'Pagada' : 'Por pagar') : '—', 'Última semana', l ? (l.paid ? 'good' : 'warn') : '')),
+      t.series.length > 1 ? h('div', { class: 'viz' }, h('div', { class: 'viz-h' }, h('span', {}, 'Costo por semana'), h('span', {}, `${t.count} cargadas`)), bars(t.series, 'cost', null, s => s.label)) : null,
+      h('div', { class: 'viz' }, h('div', { class: 'viz-h' }, 'Plantas con más costo'), t.plants.length ? h('div', { class: 'items' }, t.plants.map(p => h('div', { class: 'item2' }, h('span', {}, p.plant), h('em', {}, money(p.cost))))) : h('div', { class: 'none' }, 'Aún no hay nóminas cargadas.')),
+    ]);
+  }
   function asistencia(t) {
     const l = t.last, s = l && l.summary;
     return card('asi', 't-asi', 'Asistencia', 'Lista de Monclova contra el checador.', '/asistencia', [
@@ -121,7 +131,7 @@
     const first = String(d.user.name || '').split(/\s+/)[0];
     $('#greet').textContent = `${hr < 12 ? 'Buenos días' : hr < 19 ? 'Buenas tardes' : 'Buenas noches'}${first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : ''}`;
     const tools = $('#tools'); tools.replaceChildren();
-    const cards = [d.tools.expedientes && expedientes(d.tools.expedientes), d.tools.comidas && comidas(d.tools.comidas), d.tools.asistencia && asistencia(d.tools.asistencia), d.tools.contabilidad && contabilidad(d.tools.contabilidad)].filter(Boolean);
+    const cards = [d.tools.expedientes && expedientes(d.tools.expedientes), d.tools.comidas && comidas(d.tools.comidas), d.tools.asistencia && asistencia(d.tools.asistencia), d.tools.contabilidad && contabilidad(d.tools.contabilidad), d.tools.nomina && nomina(d.tools.nomina)].filter(Boolean);
     tools.className = 'tools n' + cards.length; tools.append(...cards);
     $('#attn').replaceChildren(...attention(d.tools));
   }).catch(e => { $('#tools').replaceChildren(h('div', { class: 'loading' }, e.message)); });

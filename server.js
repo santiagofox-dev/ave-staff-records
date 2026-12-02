@@ -179,6 +179,7 @@ const TOOL_PATHS = {
   comidas: p => p === '/comidas' || p.startsWith('/comidas/') || p.startsWith('/api/meals') || p.startsWith('/api/comedor'),
   asistencia: p => p === '/asistencia' || p.startsWith('/asistencia/') || p.startsWith('/api/asis') || p.startsWith('/api/checador') || p.startsWith('/api/vacaciones/pendientes'),
   contabilidad: p => (p === '/contabilidad' || p.startsWith('/contabilidad/') || p.startsWith('/api/acc/')) && !p.startsWith('/api/acc/users'),
+  nomina: p => p === '/nomina' || p === '/api/nomina' || p.startsWith('/api/nomina/') || p === '/api/nomina-plantas',
   usuarios: p => p === '/usuarios' || p.startsWith('/api/acc/users'),
 };
 const canOpen = (u, p) => COMMON(p) || Object.keys(TOOL_PATHS).some(t => users.can(u, t) && TOOL_PATHS[t](p));
@@ -187,7 +188,7 @@ app.use((req, res, next) => {
   if (req.method === 'GET' && !req.path.startsWith('/api/')) return res.redirect('/app');
   return res.status(403).json({ error: 'Tu usuario no tiene acceso a esta sección.' });
 });
-app.use(['/api', '/files', '/reports', '/comidas', '/contabilidad', '/app', '/expedientes', '/usuarios', '/asistencia'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.use(['/api', '/files', '/reports', '/comidas', '/contabilidad', '/app', '/expedientes', '/usuarios', '/asistencia', '/nomina'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 app.get('/app', (req, res) => res.sendFile(path.join(__dirname, 'public', 'hub.html')));
 app.get('/expedientes', (req, res) => res.sendFile(path.join(__dirname, 'public', 'app.html')));
@@ -433,6 +434,10 @@ app.get('/api/hub', (req, res, next) => {
     if (can('contabilidad')) {
     const d = books.withCache(() => books.dashboard());
     out.tools.contabilidad = { payable: d.payable, payableOverdue: d.payableOverdue, receivable: d.receivable, receivableOverdue: d.receivableOverdue, banks: r2h(d.banks.reduce((a, b) => a + b.balance, 0)), drafts: d.drafts, portalPending: portal.pendingCount(), month: d.month, pnl: d.pnl, series: d.series.slice(-6), dueSoon: d.dueSoon.slice(0, 3).map(x => ({ partner: x.partner, due: x.due, amount: x.amount })) };
+    }
+    if (can('nomina') && books.payroll) {
+      const L = books.payroll.list(), mx = books.payroll.matrix(8);
+      out.tools.nomina = { last: L.periods[0] || null, count: L.periods.length, series: mx.periods.map(p => ({ label: `S${p.periodNo || ''}`, cost: p.total })), plants: mx.rows.slice(0, 4).map(r => ({ plant: r.plant, cost: L.periods[0] ? r.cells[L.periods[0].id] || 0 : 0 })) };
     }
     res.json(out);
   } catch (e) { next(e); }
