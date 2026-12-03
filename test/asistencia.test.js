@@ -73,3 +73,27 @@ test('sheet layout: one turno per sheet, balanced pages, printed code', () => {
   assert.strictEqual(sh[0].code, 'MVA-T1-261116-1/2');
   assert.ok(Math.abs(sh[0].rows.length - sh[1].rows.length) <= 1);
 });
+
+test('checador descargado a media semana: no es falta quien aún no entraba; VAC de la hoja cuenta', () => {
+  const mon = '2026-11-30';
+  // export taken Monday 06:05: turno 1 already in (no exit yet), turno 2 (15:15) not yet; previous days show their usual entry
+  const t1 = { [mon]: day(T(5, 49), null) }, t2 = { [mon]: day(null, null) }, t2b = { [mon]: day(null, null) };
+  const week = {
+    '155': { id: '155', ids: ['155'], name: 'TURNO UNO', turno: 'MVA TURNO 1', days: t1 },
+    '1056': { id: '1056', ids: ['1056'], name: 'TURNO DOS', turno: 'MVA TURNO 2', days: t2 },
+    '161': { id: '161', ids: ['161'], name: 'CON VACACIONES', turno: 'MVA TURNO 2', days: t2b },
+  };
+  const D = o => Object.fromEntries(A.DAYS.map(d => [d, { clave: '', te: null, ...(o[d] || {}) }]));
+  const rows = [
+    { key: '1:0', id: '155', name: 'TURNO UNO', days: D({}), uncertain: [] },
+    { key: '1:1', id: '1056', name: 'TURNO DOS', days: D({}), uncertain: [] },
+    { key: '1:2', id: '161', name: 'CON VACACIONES', days: D({ jue: { clave: 'VAC' } }), uncertain: [] },
+  ];
+  const settings = { turnos: { 'MVA TURNO 1': { start: '06:00', end: '15:30' }, 'MVA TURNO 2': { start: '15:15', end: '23:50' } } };
+  const r = A.compare(rows, week, mon, { turnosRead: ['MVA TURNO 1', 'MVA TURNO 2'], settings });
+  const dos = r.results.find(x => x.id === '1056'), vac = r.results.find(x => x.id === '161');
+  assert.strictEqual(dos.days[0].final, '', 'turno 2 had not started: no FI');
+  assert.strictEqual(dos.totals.FI || 0, 0);
+  assert.strictEqual(vac.days[3].final, 'VAC', 'VAC on a day the checador does not cover yet stands');
+  assert.ok(r.notices.some(n => /llega hasta el lun 30\/11 a las 05:49/.test(n.msg)), JSON.stringify(r.notices));
+});

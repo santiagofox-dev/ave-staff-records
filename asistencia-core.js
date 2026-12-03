@@ -316,6 +316,18 @@ function compare(sheetRows, week, monday, { turnosRead, plant = 'monclova', sett
   const turnos = new Set(turnosRead || sheetRows.map(r => r.turno).filter(Boolean));
   const allDates = DAYS7.map((key, i) => ({ key, ymd: addDays(monday, i) }));
   const results = [], notices = [];
+  /* Where the checador file ends. A file downloaded during the day (e.g. Monday 06:05) only has the people who had
+     already clocked in: anyone whose shift starts later can't be a falta that day, and the days after it have no data
+     yet. (Vero, Dec 2 2026: Turno 2 came out as FI on Monday because the export was taken at 6 a.m.) */
+  let cutDate = '', cutIn = -1;
+  for (const p of people) for (const [ymd, d] of Object.entries(p.days || {})) if ((d.in != null || d.out != null) && ymd > cutDate) cutDate = ymd;
+  for (const p of people) { const d = (p.days || {})[cutDate]; if (d && d.in != null) cutIn = Math.max(cutIn, d.in); }
+  const usualIn = p => { const xs = Object.values(p.days || {}).filter(d => !d.rest && d.in != null).map(d => d.in).sort((a, b) => a - b); return xs.length ? xs[Math.floor(xs.length / 2)] : null; };
+  const weekEnd = addDays(monday, 6);
+  if (cutDate && cutDate >= monday && cutDate < weekEnd && cutIn >= 0 && cutIn < 21 * 60) {
+    const d = new Date(cutDate + 'T12:00:00Z'), dn = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getUTCDay()];
+    notices.push({ turno: '', msg: `El checador llega hasta el ${dn} ${cutDate.slice(8)}/${cutDate.slice(5, 7)} a las ${hhmm(cutIn)}. Quien a esa hora todavía no entraba a su turno no cuenta como falta, y los días siguientes quedan sin datos. Sube el checador otra vez cuando termine la semana.` });
+  }
   // If most of a turno leaves early by a similar amount, the schedule is probably wrong, not the people.
   if (P.trackLate) {
     const byT = {};
@@ -341,7 +353,12 @@ function compare(sheetRows, week, monday, { turnosRead, plant = 'monclova', sett
     let hours = 0, teSheet = 0;
     const count = { A: 0, FI: 0, INC: 0, VAC: 0, PSS: 0, PCS: 0, MAT: 0, DFD: 0, D: 0, DT: 0, INCOMP: 0, BAJ: 0, RET: 0, retMin: 0, earlyMin: 0 };
     for (const { key, ymd } of allDates) {
-      const raw = p.days[ymd];
+      let raw = p.days[ymd];
+      let notYet = false;
+      if (cutDate && raw && !raw.rest && raw.in == null && raw.out == null && cutDate < weekEnd) {
+        const start = toM(rule.start) ?? usualIn(p);
+        if (ymd > cutDate || (ymd === cutDate && cutIn < 21 * 60 && start != null && start > cutIn)) { raw = undefined; notYet = ymd === cutDate; }
+      }
       const clock = dayFromClock(raw && !raw.rest && rule.hours ? { ...raw, sched: rule.hours } : raw);
       const onSheet = P.sheetDays.includes(key);
       const sd = onSheet && row && row.days ? row.days[key] || {} : {};
@@ -386,7 +403,11 @@ function compare(sheetRows, week, monday, { turnosRead, plant = 'monclova', sett
       } else if (st === 'descanso') {
         final = 'D';
         if (te) f.push(['bad', `${H} anota ${te} h de TE en su día de descanso, pero el checador no tiene registro.`]);
-      } else final = '';
+      } else {
+        // no checador data for the day (not downloaded yet): what the sheet justifies (VAC, INC, permisos) stands
+        final = JUSTIFIED.includes(clave) || clave === 'BAJ' ? clave : '';
+        if (notYet && !final) f.push(['info', 'Cuando se descargó el checador todavía no entraba a su turno: este día queda sin datos, no como falta.']);
+      }
       if (P.trackLate && row && (final === 'A' || final === 'INCOMP')) {
         // Leaving early has no tolerance (Allan, Nov 19 2026): every minute before the shift end is deducted.
         const bad = late > tol || early > 0;

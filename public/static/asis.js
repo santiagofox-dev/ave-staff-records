@@ -270,7 +270,11 @@
     if (r.status === 'read' && r.photos.some(p => p.error)) fl.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.currentTarget.disabled = true; try { await api(`/api/asis/runs/${r.id}/reread`, { method: 'POST' }); showRun(r.id); } catch (err) { alert(err.message); } } }, 'Volver a leer las fotos')));
     if (an && an.nothingRead) fl.push(h('div', { class: 'msg bad' }, 'No se pudo leer ninguna foto, así que todavía no hay comparación.'));
     if (an && an.missingWeek) fl.push(h('div', { class: 'msg bad' }, 'Falta el Excel del checador de esta semana. Súbelo en la pantalla principal y vuelve a abrir esta revisión.'));
-    if (an && an.wrongWeek && an.wrongWeek.length) fl.push(h('div', { class: 'msg bad' }, `La hoja ${an.wrongWeek.join(', ')} es de otra semana.`));
+    if (an && an.wrongWeek && an.wrongWeek.length) {
+      const MS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+      const wk = [...new Set(an.wrongWeek.map(c => { const m = /-(\d{2})(\d{2})(\d{2})-/.exec(c); return m ? `${+m[3]} ${MS[+m[2] - 1]}` : null; }).filter(Boolean))];
+      fl.push(h('div', { class: 'msg bad' }, `${an.wrongWeek.length === 1 ? 'La hoja' : 'Las hojas'} ${an.wrongWeek.join(', ')} ${an.wrongWeek.length === 1 ? 'es' : 'son'} de ${wk.length ? 'la semana del ' + wk.join(' y del ') : 'otra semana'}, no de esta. Sus marcas (TE, faltas, VAC) se están comparando contra el checador de esta semana: bórralas de aquí y súbelas en la revisión de su semana.`));
+    }
     $('#runFlags').replaceChildren(...fl);
     // photos
     $('#photoTabs').replaceChildren(...r.photos.map((p, i) => h('button', { type: 'button', 'aria-pressed': String(i === 0), onclick: e => { $('#photoTabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); setPhoto(p.n); } }, `Foto ${p.n}${p.sheet_code ? ' · ' + p.sheet_code : ''}`)));
