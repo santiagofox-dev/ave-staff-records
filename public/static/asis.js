@@ -69,7 +69,7 @@
     $('#subtitle').textContent = isLocal() ? 'La terminal de rostro de la planta checa al personal; aquí llegan las checadas cada hora y se revisa la semana para nómina.' : isExcel() ? 'Compara las incidencias que manda la planta contra el checador. Si no coinciden, gana el checador.' : 'Imprime la lista de cada semana y compárala contra el checador. Si la hoja y el checador no coinciden, gana el checador.';
     $('#limits').textContent = '';
     if (!$('#printWeek').value) $('#printWeek').value = S.nextMonday;
-    if (!$('#revWeek').value) { const both = S.weeks.find(w => !isExcel() || w.incidencias); $('#revWeek').value = (both && both.monday) || (S.weeks[0] && S.weeks[0].monday) || S.thisMonday; }
+    if (!$('#revWeek').value) { const ok = S.weeks.filter(w => !w.partial), both = ok.find(w => !isExcel() || w.incidencias); $('#revWeek').value = (both && both.monday) || (ok[0] && ok[0].monday) || (S.weeks[0] && S.weeks[0].monday) || S.thisMonday; }
     printLinks(); revLabel(); history(); settingsUI();
   }
   function printLinks() {
@@ -87,6 +87,7 @@
     const mon = monday(v), w = S && S.weeks.find(x => x.monday === mon), inc = S && S.incidencias.find(x => x.monday === mon);
     $('#revLabel').replaceChildren(`Lun ${dm(mon)} a ${isExcel() ? 'Dom ' + dm(add(mon, 6)) : 'Sáb ' + dm(add(mon, 5))}`,
       h('div', { class: 'small ' + (w ? 'muted' : '') }, w ? `Checador cargado: ${w.file}` : h('span', { class: 'pill warn' }, 'Falta el checador de esta semana')),
+      w && w.partial ? h('div', { class: 'small' }, h('span', { class: 'pill warn' }, `El checador de esta semana solo trae ${w.punchDays || 0} día con checadas. Si las hojas son de la semana anterior, elige esa semana.`)) : null,
       ...(isExcel() && !isLocal() ? [h('div', { class: 'small ' + (inc ? 'muted' : '') }, inc ? `Incidencias: ${inc.sheet} (${inc.rows} personas)` : h('span', { class: 'pill warn' }, 'Faltan las incidencias de esta semana'))] : []));
     if (isLocal()) { $('#revLabel').children[0] && ($('#revLabel').children[0].textContent = w ? `Checadas recibidas de la planta (actualizado ${when(w.uploadedAt)})` : 'Se arma con las checadas al revisar'); $('#readBtn').disabled = false; }
     else if (isExcel()) $('#readBtn').disabled = !(w && inc);
@@ -108,7 +109,7 @@
       if (!r.rosterUpdated) parts.push('Es una semana anterior: la lista para imprimir no cambió.');
       box.replaceChildren(h('div', { class: 'msg' }, parts.join(' ')));
       await loadState();
-      if (r.weeks.length) { $('#revWeek').value = r.weeks[r.weeks.length - 1]; revLabel(); }
+      if (r.weeks.length) { $('#revWeek').value = r.main || r.weeks[r.weeks.length - 1]; revLabel(); }
     } catch (err) { box.replaceChildren(h('div', { class: 'msg bad' }, err.message)); }
     e.target.value = '';
   });
@@ -270,6 +271,7 @@
     if (r.status === 'read' && r.photos.some(p => p.error)) fl.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: async e => { e.currentTarget.disabled = true; try { await api(`/api/asis/runs/${r.id}/reread`, { method: 'POST' }); showRun(r.id); } catch (err) { alert(err.message); } } }, 'Volver a leer las fotos')));
     if (an && an.nothingRead) fl.push(h('div', { class: 'msg bad' }, 'No se pudo leer ninguna foto, así que todavía no hay comparación.'));
     if (an && an.missingWeek) fl.push(h('div', { class: 'msg bad' }, 'Falta el Excel del checador de esta semana. Súbelo en la pantalla principal y vuelve a abrir esta revisión.'));
+    if (r.movedFrom) { const MS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], f = d => `${+d.slice(8)} ${MS[+d.slice(5, 7) - 1]}`; fl.push(h('div', { class: 'msg info' }, `Esta revisión se subió en la semana del ${f(r.movedFrom)}, pero todas las hojas son de la semana del ${f(r.monday)}. Se pasó sola a esa semana para compararla contra su checador.`)); }
     if (an && an.wrongWeek && an.wrongWeek.length) {
       const MS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
       const wk = [...new Set(an.wrongWeek.map(c => { const m = /-(\d{2})(\d{2})(\d{2})-/.exec(c); return m ? `${+m[3]} ${MS[+m[2] - 1]}` : null; }).filter(Boolean))];

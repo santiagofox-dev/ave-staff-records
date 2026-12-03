@@ -320,7 +320,7 @@ function compare(sheetRows, week, monday, { turnosRead, plant = 'monclova', sett
      already clocked in: anyone whose shift starts later can't be a falta that day, and the days after it have no data
      yet. (Vero, Dec 2 2026: Turno 2 came out as FI on Monday because the export was taken at 6 a.m.) */
   let cutDate = '', cutIn = -1;
-  for (const p of people) for (const [ymd, d] of Object.entries(p.days || {})) if ((d.in != null || d.out != null) && ymd > cutDate) cutDate = ymd;
+  for (const p of people) for (const ymd of Object.keys(p.days || {})) if (ymd > cutDate) cutDate = ymd; // last date the file has rows for
   for (const p of people) { const d = (p.days || {})[cutDate]; if (d && d.in != null) cutIn = Math.max(cutIn, d.in); }
   const usualIn = p => { const xs = Object.values(p.days || {}).filter(d => !d.rest && d.in != null).map(d => d.in).sort((a, b) => a - b); return xs.length ? xs[Math.floor(xs.length / 2)] : null; };
   const weekEnd = addDays(monday, 6);

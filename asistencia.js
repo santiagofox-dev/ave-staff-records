@@ -82,7 +82,7 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
     const runs = listRuns(pl);
     const incWeeks = listDir(pl, 'incidencias');
     const weeks = listDir(pl, 'weeks').slice(0, 20).map(mon => {
-      const w = cached(path.join(dir(pl, 'weeks'), mon + '.json'), x => ({ people: Object.keys(x.people || {}).length, uploadedAt: x.uploadedAt, by: x.by, file: x.file })) || {}; return { monday: mon, people: w.people || 0, uploadedAt: w.uploadedAt, by: w.by, file: w.file, printed: fs.existsSync(path.join(dir(pl, 'prints'), mon + '.json')), incidencias: incWeeks.includes(mon), runs: runs.filter(r => r.monday === mon).length };
+      const w = cached(path.join(dir(pl, 'weeks'), mon + '.json'), x => ({ people: Object.keys(x.people || {}).length, uploadedAt: x.uploadedAt, by: x.by, file: x.file, punchDays: new Set(Object.values(x.people || {}).flatMap(p => Object.entries(p.days || {}).filter(([, d]) => d && (d.in != null || d.out != null)).map(([y]) => y))).size })) || {}; return { monday: mon, partial: (w.punchDays || 0) < 2, punchDays: w.punchDays || 0, people: w.people || 0, uploadedAt: w.uploadedAt, by: w.by, file: w.file, printed: fs.existsSync(path.join(dir(pl, 'prints'), mon + '.json')), incidencias: incWeeks.includes(mon), runs: runs.filter(r => r.monday === mon).length };
     });
     const inc = incWeeks.slice(0, 20).map(mon => { const x = cached(path.join(dir(pl, 'incidencias'), mon + '.json'), y => ({ rows: (y.rows || []).length, file: y.file, sheet: y.sheet, uploadedAt: y.uploadedAt })) || { rows: 0 }; return { monday: mon, rows: x.rows, file: x.file, sheet: x.sheet, uploadedAt: x.uploadedAt, checador: fs.existsSync(path.join(dir(pl, 'weeks'), mon + '.json')) }; });
     res.json({ plant: { id: pl, name: P.name, source: P.source, group: P.group || '' }, plants: Object.values(A.PLANTS).map(x => ({ id: x.id, name: x.name, source: x.source, group: x.group || '' })),
@@ -124,7 +124,11 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       const weeks = A.splitWeeks(people), at = new Date().toISOString();
       const mons = Object.keys(weeks).sort();
       for (const mon of mons) writeJ(path.join(dir(pl, 'weeks'), mon + '.json'), { monday: mon, uploadedAt: at, by: who(req), file: req.file.originalname, people: weeks[mon] });
-      const ro = roster(pl), latest = mons[mons.length - 1];
+      // a file downloaded Monday morning also carries a few punches of the new week: that week is not "the" week of
+      // the file (Vero, Dec 2 2026: 48_MONCLOVA had 23–29 Nov plus Monday 30/11 until 9 a.m.)
+      const punchDays = mon => new Set(Object.values(weeks[mon]).flatMap(p => Object.entries(p.days).filter(([, d]) => d.in != null || d.out != null).map(([y]) => y))).size;
+      const full = mons.filter(m => punchDays(m) >= 2);
+      const ro = roster(pl), latest = full.length ? full[full.length - 1] : mons[mons.length - 1];
       const changes = { added: [], removed: [] };
       if (!ro.week || latest >= ro.week) {
         const nu = {};
@@ -135,7 +139,7 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       }
       ro.uploads = [...(ro.uploads || []), { at, by: who(req), file: req.file.originalname, weeks: mons, people: people.length }].slice(-30);
       writeJ(path.join(base(pl), 'roster.json'), ro);
-      res.json({ ok: true, weeks: mons, people: people.length, merged: people.filter(p => p.ids.length > 1).map(p => ({ name: p.name, ids: p.ids })), rosterUpdated: ro.week === latest, changes });
+      res.json({ ok: true, weeks: mons, main: latest, partial: mons.filter(m => punchDays(m) < 2), people: people.length, merged: people.filter(p => p.ids.length > 1).map(p => ({ name: p.name, ids: p.ids })), rosterUpdated: ro.week === latest, changes });
     } catch (e) { res.status(400).json({ error: e.message }); }
     finally { fs.rmSync(tmp, { force: true }); }
   }));
@@ -227,7 +231,7 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
         } catch (e) { ph.error = e.message; run.reading.errors.push(`Foto ${ph.n}: ${e.message}`); }
         run.reading.done++; saveRun(run);
       }));
-      run.status = 'read'; run.readAt = new Date().toISOString(); saveRun(run);
+      run.status = 'read'; run.readAt = new Date().toISOString(); saveRun(run); fixWeek(run);
     })().catch(e => { run.status = 'read'; run.reading.errors.push(e.message); saveRun(run); }).finally(() => reading.delete(run.id));
   }
 
@@ -309,9 +313,23 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
     const wrongWeek = codes.filter(c => { const m = /-(\d{6})-/.exec(c); return m && m[1] !== run.monday.replace(/-/g, '').slice(2); });
     return { ...cmp, turnosRead: turnosRead || [...new Set(cmp.results.map(r => r.turno))], wrongWeek, checador: { file: w.file, uploadedAt: w.uploadedAt } };
   }
+  /* Photos of sheets printed for another week (codes MVA-T1-261123-…): if every sheet read says the same other week,
+     the review belongs to that week. Move it there so it is compared against the right checador (Vero, Dec 2 2026:
+     the 23 Nov sheets were reviewed under 30 Nov and everyone on turno 2 came out as FI). */
+  function fixWeek(run) {
+    if (run.source !== 'foto' || run.status !== 'read' || run.weekFixed) return false;
+    const weeks = (run.photos || []).map(p => { const m = /-(\d{2})(\d{2})(\d{2})-/.exec(p.sheet_code || ''); return m ? A.mondayOf(`20${m[1]}-${m[2]}-${m[3]}`) : null; });
+    const known = weeks.filter(Boolean), target = known[0];
+    run.weekFixed = true;
+    if (!target || known.length < (run.photos || []).filter(p => !p.error).length || known.some(w => w !== target) || target === run.monday) { saveRun(run); return false; }
+    if (vacaciones && vacaciones.dropRun) { try { vacaciones.dropRun(run.id); } catch (e) { console.error('vacaciones', e); } }
+    run.movedFrom = run.monday; run.monday = target; saveRun(run);
+    return true;
+  }
   function publicRun(run) {
+    fixWeek(run);
     const pl = run.plant || 'monclova';
-    const out = { id: run.id, plant: pl, plantName: (A.PLANTS[pl].group ? A.PLANTS[pl].group + ' · ' : '') + A.PLANTS[pl].name, source: run.source || 'foto', local: !!run.local, incid: run.incid ? { file: run.incid.file, sheet: run.incid.sheet, title: run.incid.title } : null, monday: run.monday, createdAt: run.createdAt, by: run.by, status: run.status, reading: run.reading || null,
+    const out = { movedFrom: run.movedFrom || null, id: run.id, plant: pl, plantName: (A.PLANTS[pl].group ? A.PLANTS[pl].group + ' · ' : '') + A.PLANTS[pl].name, source: run.source || 'foto', local: !!run.local, incid: run.incid ? { file: run.incid.file, sheet: run.incid.sheet, title: run.incid.title } : null, monday: run.monday, createdAt: run.createdAt, by: run.by, status: run.status, reading: run.reading || null,
       photos: (run.photos || []).map(p => ({ n: p.n, name: p.name, sheet_code: p.sheet_code || null, codeDiffers: !!p.codeDiffers, manager_signed: p.manager_signed ?? null, rows: (p.rows || []).length, warning: p.warning || null, error: p.error || null })),
       dates: A.DAYS7.map((key, i) => ({ key, ymd: A.addDays(run.monday, i) })), sheetDays: A.PLANTS[pl].sheetDays, tolMin: settings(pl).tolMin ?? 15, model: AI.MODEL() };
     if (run.status === 'read') {
