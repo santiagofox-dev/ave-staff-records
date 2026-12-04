@@ -160,15 +160,31 @@ module.exports = function (app, { state, persist, who }) {
     return rows;
   }
 
+  /* An old .xls (CONTPAQi exports them) is read in a separate, time-limited process (xls-rows.js) and copied cell
+     by cell into a normal .xlsx, so the same readers handle both. */
+  function xlsToXlsx(buf, out) {
+    const src = out.replace(/\.xlsx$/, '.xls');
+    fs.writeFileSync(src, buf);
+    return new Promise((resolve, reject) => {
+      require('child_process').execFile(process.execPath, [path.join(__dirname, 'xls-rows.js'), src], { timeout: 20000, maxBuffer: 64 * 1024 * 1024, env: { PATH: process.env.PATH } }, async (err, stdout) => {
+        fs.rmSync(src, { force: true });
+        if (err) return reject(Object.assign(new Error('No pude leer ese Excel 97-2003 (.xls). Ábrelo en Excel y guárdalo como "Libro de Excel (.xlsx)".'), { status: 400 }));
+        try {
+          const rows = JSON.parse(stdout), ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Hoja1');
+          for (const r of Array.isArray(rows) ? rows : []) ws.addRow((Array.isArray(r) ? r : []).map(v => v && typeof v === 'object' ? (typeof v.d === 'string' ? new Date(v.d) : null) : v));
+          await wb.xlsx.writeFile(out); resolve();
+        } catch (e) { reject(Object.assign(new Error('No pude leer ese Excel 97-2003 (.xls).'), { status: 400 })); }
+      });
+    });
+  }
   const xlsUp = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } }).single('file');
   app.post('/api/vacaciones/kardex', (req, res) => xlsUp(req, res, async err => {
     if (err || !req.file) return res.status(400).json({ error: 'No se pudo recibir el archivo.' });
-    const b = req.file.buffer;
-    if (b.length > 4 && b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0) return res.status(400).json({ error: 'Este archivo es de Excel 97-2003 (.xls). Ábrelo en Excel, elige Archivo › Guardar como › "Libro de Excel (.xlsx)" y sube ese.' });
-    if (!/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Sube el Kárdex o el reporte de vacaciones pendientes de CONTPAQi en Excel (.xlsx).' });
+    const b = req.file.buffer, isXls = b.length > 4 && b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0; // Excel 97-2003
+    if (!isXls && !/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Sube el Kárdex o el reporte de vacaciones pendientes de CONTPAQi en Excel (.xlsx o .xls).' });
     const tmp = path.join(os.tmpdir(), 'kdx-' + crypto.randomBytes(6).toString('hex') + '.xlsx');
     try {
-      fs.writeFileSync(tmp, req.file.buffer);
+      if (isXls) await xlsToXlsx(b, tmp); else fs.writeFileSync(tmp, b);
       const k = await readKardex(tmp), plan = planKardex(k), apply = String(req.body && req.body.apply) === '1';
       if (apply) {
         const by = who(req);
