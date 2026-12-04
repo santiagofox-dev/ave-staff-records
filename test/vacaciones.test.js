@@ -116,3 +116,22 @@ test('VAC days from Asistencia wait for confirmation; un-marking a confirmed one
   assert.strictEqual(bal(), b0 - 1);
   assert.deepStrictEqual(state.employees.a.vac.log.map(x => x.action), ['alta', 'alta', 'baja']);
 });
+
+test('lee el reporte de vacaciones pendientes de CONTPAQi y quita la parte proporcional', async () => {
+  const ExcelJS = require('exceljs'), fs = require('fs'), os = require('os'), path = require('path');
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Reporte de Compac');
+  ws.addRow(['CONTPAQi']); ws.addRow(['Nóminas®', null, 'EMPRESA DE PRUEBA SA DE CV']);
+  ws.addRow([' ', null, 'Reporte de Vacaciones pendientes por Empleado al 03/12/2026']);
+  ws.addRow([]); ws.addRow(['Código del', null, 'Estado', 'Fecha', 'Años']); ws.addRow(['Empleado', 'NSS', 'Nombre', 'Actual']);
+  ws.addRow(['1  PLANTA']);
+  ws.addRow([1, 11111111111, 'PEREZ LOPEZ ANA', 'Alta', '17/06/2024', 2, 170, 0, 16, 17.452, 0, 4, 4.363]);
+  ws.addRow([153, 22222222222, 'GOMEZ RUIZ LUIS', 'Alta', '06/01/2026', 0, 332, 0, 6, 4.915, 0, 1.5, 1.229]);
+  ws.addRow(['Total', null, null, null, null, null, null, 0, 22, 22.367]);
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vp-')), 'r.xlsx'); await wb.xlsx.writeFile(f);
+  const app = {}; for (const m of ['get', 'post', 'put', 'patch', 'delete']) app[m] = () => {};
+  const m = require('../vacaciones')(app, { state: { employees: {} }, persist() {}, who: () => 'x' });
+  const k = await m.readKardex(f);
+  assert.strictEqual(k.kind, 'pendientes'); assert.strictEqual(k.asOf, '2026-12-03'); assert.strictEqual(k.people.length, 2);
+  assert.strictEqual(k.people[0].saldo, 10); assert.strictEqual(k.people[0].hire, '2024-06-17'); // 26 earned − 16 taken
+  assert.strictEqual(k.people[1].saldo, -6); // 6 taken before the first anniversary
+});

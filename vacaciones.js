@@ -83,6 +83,10 @@ module.exports = function (app, { state, persist, who }) {
     const txt = v => { if (v == null) return ''; if (v instanceof Date) return v.toISOString().slice(0, 10); if (typeof v === 'object') return String(v.result ?? v.text ?? ''); return String(v); };
     const date = v => v instanceof Date ? v.toISOString().slice(0, 10) : (/^(\d{2})\/(\d{2})\/(\d{4})/.exec(txt(v)) || []).slice(1).reverse().join('-') || '';
     let asOf = '', company = '', cur = null; const people = [];
+    for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
+      const t = row => ws.getRow(row).values.slice(1).map(txt).join(' ');
+      if (/Reporte de Vacaciones pendientes por Empleado/i.test(t(r))) return readPendientes(ws, txt, date);
+    }
     for (let r = 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r), a = txt(row.getCell(1).value).trim();
       if (!asOf) { const m = /K[aá]rdex de vacaciones del empleado al (\d{2})\/(\d{2})\/(\d{4})/i.exec(a); if (m) asOf = `${m[3]}-${m[2]}-${m[1]}`; }
@@ -108,6 +112,40 @@ module.exports = function (app, { state, persist, who }) {
     }
     return { asOf, company, people };
   }
+  /* CONTPAQi "Reporte de Vacaciones pendientes por Empleado al dd/mm/aaaa" (Vero, Dec 2026): one row per person with
+     Código · NSS · Nombre · Estado · Fecha · Años · Días · Vac. tomadas antes de reg. · Vac. tomadas tarjeta · Vacaciones pendientes · …
+     "Pendientes" is figured as if the person left that day, so it includes the share of the year in progress
+     (Días/365 × the days of the next anniversary). The platform adds those days itself at the anniversary, so the
+     balance kept is pendientes minus that share: the same number the Kárdex gives. */
+  function readPendientes(ws, txt, date) {
+    const num = v => { const x = typeof v === 'object' && v ? (v.result ?? v) : v; const n = typeof x === 'number' ? x : parseFloat(String(x ?? '').replace(',', '.')); return isFinite(n) ? n : null; };
+    let asOf = '', company = '', head = 0, cols = null; const people = [];
+    for (let r = 1; r <= ws.rowCount; r++) {
+      const cells = ws.getRow(r).values.slice(1).map(txt), line = cells.join(' ');
+      if (!asOf) { const m = /pendientes por Empleado al (\d{2})\/(\d{2})\/(\d{4})/i.exec(line); if (m) asOf = `${m[3]}-${m[2]}-${m[1]}`; }
+      if (!company) { const c = cells.find(x => /AVE|S\.?A\.?|GRUPO/i.test(x) && !/CONTPAQ|Reg Pat|RFC/i.test(x)); if (c) company = c.trim(); }
+      if (!cols && /C[oó]digo del/i.test(cells[0] || '')) { head = r; continue; }
+      if (head && !cols && r <= head + 3) {
+        // the header spans rows: find the columns by position of the words in the first data row instead
+        continue;
+      }
+    }
+    for (let r = head + 1; r <= ws.rowCount; r++) {
+      const v = ws.getRow(r).values.slice(1), code = num(v[0]);
+      if (code == null || !/^\d+$/.test(String(txt(v[0])).trim())) continue;
+      // Código, NSS, Nombre, Estado, Fecha, Años, Días, antes de reg., tarjeta, pendientes
+      const rest = v.slice(2).filter(x => x != null && x !== '');
+      const name = txt(rest[0]).replace(/\s+/g, ' ').trim(), estado = txt(rest[1]).trim(), hire = date(rest[2]);
+      const years = num(rest[3]), dias = num(rest[4]), before = num(rest[5]) || 0, card = num(rest[6]) || 0, pend = num(rest[7]);
+      if (!name || pend == null || years == null || dias == null) continue;
+      const share = Math.round(dias / 365 * VAC.daysForYear(years + 1, asOf) * 1000) / 1000;
+      people.push({ number: numKey(String(code)), name, estado, hire, years, pending: pend, share, saldo: Math.round((pend - share) * 100) / 100,
+        taken: [{ from: '', to: '', days: before + card, before: true }], anniversaries: [], proportion: null });
+    }
+    if (!people.length) throw Object.assign(new Error('No encontré empleados en el reporte de vacaciones pendientes.'), { status: 400 });
+    if (!asOf) throw Object.assign(new Error('No encontré la fecha del reporte ("Vacaciones pendientes por Empleado al dd/mm/aaaa").'), { status: 400 });
+    return { asOf, company, people, kind: 'pendientes' };
+  }
   function planKardex(k) {
     const used = new Set(), rows = [];
     for (const p of k.people) {
@@ -125,7 +163,9 @@ module.exports = function (app, { state, persist, who }) {
   const xlsUp = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } }).single('file');
   app.post('/api/vacaciones/kardex', (req, res) => xlsUp(req, res, async err => {
     if (err || !req.file) return res.status(400).json({ error: 'No se pudo recibir el archivo.' });
-    if (!/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Sube el Kárdex exportado a Excel (.xlsx).' });
+    const b = req.file.buffer;
+    if (b.length > 4 && b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0) return res.status(400).json({ error: 'Este archivo es de Excel 97-2003 (.xls). Ábrelo en Excel, elige Archivo › Guardar como › "Libro de Excel (.xlsx)" y sube ese.' });
+    if (!/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Sube el Kárdex o el reporte de vacaciones pendientes de CONTPAQi en Excel (.xlsx).' });
     const tmp = path.join(os.tmpdir(), 'kdx-' + crypto.randomBytes(6).toString('hex') + '.xlsx');
     try {
       fs.writeFileSync(tmp, req.file.buffer);
@@ -149,7 +189,7 @@ module.exports = function (app, { state, persist, who }) {
         }
         persist();
       }
-      res.json({ asOf: k.asOf, company: k.company, applied: apply, total: plan.length, matched: plan.filter(r => r.match && !r.dup).length, rows: plan });
+      res.json({ asOf: k.asOf, company: k.company, kind: k.kind || 'kardex', applied: apply, total: plan.length, matched: plan.filter(r => r.match && !r.dup).length, rows: plan });
     } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
     finally { fs.rmSync(tmp, { force: true }); }
   }));

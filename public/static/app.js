@@ -323,7 +323,7 @@ function vacListHTML(list) {
   const noHire = rows.filter(r => !r.s.hire).length, withK = rows.filter(r => r.s.opening).length;
   const owed = rows.reduce((a, r) => a + Math.max(0, r.s.balance || 0), 0), lost = rows.reduce((a, r) => a + (r.s.expired || 0), 0);
   return `<div class="vhead"><span class="muted small">${rows.length} empleados · ${num1(owed)} días de vacaciones vigentes por tomar${lost ? ` · ${num1(lost)} vencidos` : ''}${withK ? ` · ${withK} con saldo inicial del Kárdex` : ''}${noHire ? ` · <b>${noHire} sin fecha de ingreso</b> (no se puede calcular)` : ''}</span>
-    <label class="btn sm filebtn">Cargar Kárdex de vacaciones (CONTPAQi)<input type="file" id="kdxFile" accept=".xlsx"></label></div>
+    <label class="btn sm filebtn">Cargar Kárdex o reporte de vacaciones pendientes (CONTPAQi)<input type="file" id="kdxFile" accept=".xlsx,.xls"></label></div>
     <div id="vacPend"></div>
     <div id="kdxBox">${kdxPlan ? kdxHTML(kdxPlan) : ''}</div>
     <table class="vtable"><thead><tr><th>Empleado</th><th>No.</th><th>Ingreso</th><th>Antigüedad</th><th class="n">Días por ley (este año)</th><th class="n">Saldo</th><th class="n">Vencidos</th><th>Próximo vencimiento</th><th>Próximo aniversario</th></tr></thead><tbody>${rows.map(({ e, s }) => `<tr class="go" data-open="${esc(e.id)}">
@@ -334,8 +334,10 @@ function vacListHTML(list) {
 }
 function kdxHTML(r) {
   const un = r.rows.filter(x => !x.match), hd = r.rows.filter(x => x.hireDiff), dup = r.rows.filter(x => x.dup), fill = r.rows.filter(x => x.fillHire);
-  return `<div class="vmsg${un.length ? ' warn' : ''}"><b>${r.applied ? 'Cargado' : 'Revisión del Kárdex'} al ${fmt(r.asOf)}${r.company ? ' · ' + esc(r.company) : ''}:</b> ${r.matched} de ${r.total} empleados encontrados en Expedientes.
+  const what = r.kind === 'pendientes' ? 'reporte de vacaciones pendientes' : 'Kárdex';
+  return `<div class="vmsg${un.length ? ' warn' : ''}"><b>${r.applied ? 'Cargado' : 'Revisión del ' + what} al ${fmt(r.asOf)}${r.company ? ' · ' + esc(r.company) : ''}:</b> ${r.matched} de ${r.total} empleados encontrados en Expedientes.
     ${r.applied ? 'Primero manda el Kárdex: su saldo a esa fecha se respeta tal cual. De ahí en adelante aplica la ley: ese saldo se debe dar dentro de 6 meses y vence a los 18 meses, cada aniversario nuevo suma su periodo y se restan los días tomados.' : 'Nada se ha guardado todavía.'}
+    ${r.kind === 'pendientes' && !r.applied ? ' Este reporte calcula los pendientes como si la persona saliera ese día (incluye la parte proporcional del año en curso); aquí se guarda el saldo sin esa parte, porque los días del año en curso se suman solos en su aniversario.' : ''}
     ${fill.length ? ` A ${fill.length} se les pondrá la fecha de ingreso que trae el Kárdex.` : ''}
     ${r.rows.some(x => x.twins && x.twins.length) ? ` ${r.rows.filter(x => x.twins && x.twins.length).length} están repetidos en Expedientes; se actualizan todos sus registros.` : ''}${r.rows.some(x => x.match && x.match.baja) ? ` ${r.rows.filter(x => x.match && x.match.baja).length} ya están dados de baja.` : ''}
     ${!r.applied ? ' Si ya corregiste a mano el saldo o los registros del Kárdex de alguien, volver a cargarlo los reemplaza (lo anterior queda en su historial de cambios).' : ''}
@@ -371,7 +373,7 @@ function wireVacList() {
   const f = $('#kdxFile'); if (f) f.addEventListener('change', async e => {
     kdxFile = e.target.files[0]; if (!kdxFile) return;
     const fd = new FormData(); fd.append('file', kdxFile);
-    $('#kdxBox').innerHTML = '<div class="vmsg">Leyendo el Kárdex…</div>';
+    $('#kdxBox').innerHTML = '<div class="vmsg">Leyendo el archivo…</div>';
     try { kdxPlan = await api('POST', '/api/vacaciones/kardex', fd); $('#kdxBox').innerHTML = kdxHTML(kdxPlan); wireKdxApply(); }
     catch (err) { $('#kdxBox').innerHTML = `<div class="vmsg warn">${esc(err.message)}</div>`; }
   });
@@ -381,7 +383,7 @@ function wireKdxApply() {
   const b = $('#kdxApply'); if (!b) return;
   b.addEventListener('click', async () => {
     b.disabled = true; const fd = new FormData(); fd.append('file', kdxFile); fd.append('apply', '1');
-    try { kdxPlan = await api('POST', '/api/vacaciones/kardex', fd); employees = await api('GET', '/api/employees'); render(); toast(`Kárdex aplicado a ${kdxPlan.matched} empleados`); }
+    try { kdxPlan = await api('POST', '/api/vacaciones/kardex', fd); employees = await api('GET', '/api/employees'); render(); toast(`Saldos al ${fmt(kdxPlan.asOf)} aplicados a ${kdxPlan.matched} empleados`); }
     catch (err) { toast(err.message); b.disabled = false; }
   });
 }
