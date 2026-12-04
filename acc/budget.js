@@ -18,7 +18,7 @@ CAT_LABEL.sin = 'Sin categoría';
 const DEFAULT_SITES = [
   { id: 'monclova', name: 'Monclova', plants: ['Versigent'] },
   { id: 'tijuana', name: 'Tijuana', plants: ['Aptiv Tijuana'] },
-  { id: 'one', name: 'One Mobility', plants: ['ONE'] },
+  { id: 'one', name: 'ONE / Auto Kabel', plants: ['ONE', 'Auto Kabel'] }, // ONE and Auto Kabel are the same plant/operation (Allan, Dec 4 2026)
   { id: 'mtc', name: 'MTC', plants: ['MTC'] },
   { id: 'jabil', name: 'Jabil Chihuahua', plants: ['Jabil B1', 'Jabil B3'] },
   { id: 'jabil-torres', name: 'Jabil Torres', plants: ['Jabil Torres'] },
@@ -58,7 +58,11 @@ function store(books) {
   db.budget.weeks = db.budget.weeks || {}; db.budget.spend = db.budget.spend || [];
   return db.budget;
 }
-const sites = books => store(books).sites || DEFAULT_SITES;
+// ONE and Auto Kabel are one plant/operation: one sucursal, whatever name the saved sites or a factura use
+const sites = books => (store(books).sites || DEFAULT_SITES).map(x => {
+  const one = x.id === 'one' || (x.plants || []).some(p => /^(one|auto\s*kabel)$/i.test(p));
+  return one ? { ...x, name: /kabel/i.test(x.name) ? x.name : 'ONE / Auto Kabel', plants: [...new Set([...(x.plants || []), 'ONE', 'Auto Kabel'])] } : x;
+});
 
 /** Budget for a week: the week's own, else the closest earlier week that has one, else Vero's sheet. */
 function budgetFor(books, week) {

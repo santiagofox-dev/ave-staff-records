@@ -68,3 +68,17 @@ test('Jabil F1 and F3 add up into Jabil B1, kept as parts', () => {
   assert.strictEqual(b1.total, 306649 + 177510 + 25839);
   assert.deepStrictEqual(b1.parts.map(p => p.name), ['Jabil F1', 'Jabil F3']);
 });
+
+test('ONE y Auto Kabel son la misma planta en el presupuesto', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Books } = require('../acc/core'); const FOOD = require('../acc/food'); const BUD = require('../acc/budget');
+  const books = new Books(fs.mkdtempSync(path.join(os.tmpdir(), 'one-')));
+  // a week saved before the alias existed, with both names
+  books.db.budget = { weeks: {}, sites: [{ id: 'one', name: 'One Mobility', plants: ['ONE'] }], spend: [], food: { weeks: { '2026-11-30': { weekNo: 49, plants: { 'Auto Kabel': { total: 1000, lines: [] }, ONE: { total: 500, lines: [] } } } } } };
+  const fw = FOOD.forWeek(books, '2026-11-30');
+  assert.deepStrictEqual(Object.keys(fw.plants), ['ONE']); assert.strictEqual(fw.plants.ONE.total, 1500);
+  const rep = BUD.report(books, '2026-11-30');
+  const site = rep.sites.find(s => s.id === 'one');
+  assert.strictEqual(site.name, 'ONE / Auto Kabel');
+  assert.ok(!rep.sites.some(s => /kabel/i.test(s.name) && s.id !== 'one'));
+});

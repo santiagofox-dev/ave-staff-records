@@ -99,7 +99,16 @@ function remove(books, week, user) {
 function forWeek(books, week) {
   const F = store(books), weeks = Object.keys(F.weeks).filter(w => w <= week).sort();
   const raw = {};
-  for (const w of weeks) for (const [name, v] of Object.entries(F.weeks[w].plants)) raw[name] = { ...v, from: w, weekNo: F.weeks[w].weekNo };
+  // names as saved; older weeks may say "Auto Kabel", which is ONE (same plant/operation)
+  const canon = n => { const p = plantOf(n); return p && !p.rest ? p.plant : n; };
+  for (const w of weeks) {
+    const merged = {};
+    for (const [name, v] of Object.entries(F.weeks[w].plants)) {
+      const k = canon(name), m = merged[k];
+      merged[k] = m ? { ...m, total: r2(m.total + v.total), lines: [...(m.lines || []), ...(v.lines || [])] } : { ...v };
+    }
+    for (const [name, v] of Object.entries(merged)) raw[name] = { ...v, from: w, weekNo: F.weeks[w].weekNo };
+  }
   // fold F1 / F3 into Jabil B1: one budget for the plant, the buildings kept as parts
   const plants = {};
   for (const [name, v] of Object.entries(raw)) {
