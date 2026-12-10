@@ -113,3 +113,5 @@ dialog[open]{position:fixed;inset:0;margin:auto;height:fit-content;max-height:90
 .ptabs button.grp[aria-selected="true"]{border-style:solid;background:#1b2027;border-color:#1b2027}
 .ptabs.sub{margin-top:8px;align-items:center;padding-left:6px;border-left:3px solid #1b2027}
 .ptabs.sub button{padding:5px 13px;font-size:14px}
+#nomP .nomrow{justify-content:flex-start}
+#nomLog{margin:10px 0 0;padding-left:18px}

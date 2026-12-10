@@ -9,6 +9,7 @@ const multer = require('multer');
 const A = require('./asistencia-core');
 const PDF = require('./asistencia-pdf');
 const AI = require('./asistencia-ai');
+const INC = require('./incidencias-xlsx');
 
 module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
   const ROOT = path.join(DATA_DIR, 'asistencia');
@@ -159,6 +160,91 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
     } catch (e) { res.status(400).json({ error: e.message }); }
     finally { fs.rmSync(tmp, { force: true }); }
   }));
+
+  /* ---------- NÓMINA incidencias file (33_Incidencias_2026.xlsx) ----------
+     The company keeps one workbook with a sheet per week. It is uploaded once; after each review, "Pasar al archivo
+     de incidencias" writes that plant's codes into the week's sheet and keeps the result as the new current file, so
+     every plant adds to the same workbook. Older versions are kept in history. (Allan, Dec 10 2026) */
+  const NOM = path.join(ROOT, 'nomina');
+  const nomPath = () => path.join(NOM, 'actual.xlsx');
+  const nomMeta = () => readJ(path.join(NOM, 'meta.json'), null);
+  function saveNom(buf, meta) {
+    const hist = path.join(NOM, 'historial'); fs.mkdirSync(hist, { recursive: true });
+    if (fs.existsSync(nomPath())) fs.copyFileSync(nomPath(), path.join(hist, new Date().toISOString().replace(/[:.]/g, '-') + '.xlsx'));
+    const old = fs.readdirSync(hist).filter(f => f.endsWith('.xlsx')).sort(); for (const f of old.slice(0, Math.max(0, old.length - 12))) fs.rmSync(path.join(hist, f), { force: true });
+    fs.writeFileSync(nomPath() + '.tmp', buf); fs.renameSync(nomPath() + '.tmp', nomPath());
+    writeJ(path.join(NOM, 'meta.json'), meta);
+  }
+  let nomLock = Promise.resolve();
+  const nomSerial = fn => { const p = nomLock.then(fn, fn); nomLock = p.catch(() => {}); return p; };
+  const nomView = m => m && { name: m.name, uploadedAt: m.uploadedAt, by: m.by, latest: m.latest, weeks: m.weeks, updates: (m.updates || []).slice(-8).reverse() };
+  app.get('/api/asis/nomina', (req, res) => res.json({ file: fs.existsSync(nomPath()) ? nomView(nomMeta()) : null }));
+  app.get('/api/asis/nomina.xlsx', (req, res) => {
+    const m = nomMeta(); if (!m || !fs.existsSync(nomPath())) return res.status(404).send('Todavía no se ha subido el archivo de incidencias.');
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.set('Content-Disposition', `attachment; filename="${String(m.name || 'Incidencias.xlsx').replace(/[^\w.\- ]/g, '_')}"`);
+    res.sendFile(nomPath());
+  });
+  app.post('/api/asis/nomina', (req, res) => xlsxUp(req, res, async err => {
+    if (err || !req.file) return res.status(400).json({ error: 'No se pudo recibir el archivo.' });
+    if (!/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Sube el archivo de incidencias en Excel (.xlsx).' });
+    try {
+      await nomSerial(async () => {
+        const info = await INC.inspect(req.file.buffer);
+        const at = new Date().toISOString(), prev = nomMeta();
+        saveNom(req.file.buffer, { name: req.file.originalname, uploadedAt: at, by: who(req), ...info, updates: [...((prev && prev.updates) || []), { at, by: who(req), upload: true, file: req.file.originalname }].slice(-40) });
+      });
+      res.json({ ok: true, file: nomView(nomMeta()) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  }));
+  /* What one reviewed week says, per person and day, in the nómina file's codes. */
+  function nominaPeople(run, an) {
+    const pl = run.plant || 'monclova', P = A.PLANTS[pl], tol = settings(pl).tolMin ?? 15;
+    const people = an.results.map(p => {
+      const days = A.DAYS7.map(k => {
+        const d = p.days.find(x => x.key === k); if (!d) return undefined;
+        const f = d.final;
+        if (!f) return undefined; // no checador data that day yet: the cell is left as it is
+        if (f === 'A' || f === 'DT' || f === 'INCOMP') {
+          if (d.manual) return null;
+          if (P.trackLate ? d.clock.retMin > 0 : d.sheet && A.normClave(d.sheet.clave) === 'RET') return 'RET';
+          return null;
+        }
+        if (f === 'D') return undefined; // rest day: whatever nómina put there stays
+        return INC.OUT[f] ? f : undefined;
+      });
+      const early = P.trackLate ? p.days.filter(d => (d.final === 'A' || d.final === 'INCOMP') && !d.manual && d.clock.early > tol).map(d => `${A.DAY_LABEL[d.key]} salió ${d.clock.early} min antes`) : [];
+      return { id: p.id, ids: p.ids, name: p.name, days, note: P.trackLate ? early.join(', ') : undefined, ret: !!P.trackLate };
+    });
+    // on the sheet / incidencias but not in the checador: what the plant reported stands
+    const rows = sheetRows(run);
+    for (const x of an.extras || []) {
+      if (x.why === 'duplicado') continue;
+      const row = rows.find(r => r.key === x.key) || {};
+      const days = A.DAYS7.map(k => { const c = row.days && row.days[k] && A.normClave(row.days[k].clave); return c && (c === 'FI' || c === 'BAJ' || A.JUSTIFIED.includes(c)) && INC.OUT[c] ? c : undefined; });
+      if (days.some(Boolean)) people.push({ id: x.id, name: x.name, days, ret: false });
+    }
+    return people;
+  }
+  app.post('/api/asis/runs/:id/nomina', async (req, res) => {
+    const r = loadRun(req.params.id); if (!r || r.status !== 'read') return res.status(404).json({ error: 'Aún no hay resultados.' });
+    if (!fs.existsSync(nomPath())) return res.status(400).json({ error: 'Primero sube el archivo de incidencias de nómina (arriba, en "Archivo de incidencias de nómina").', needFile: true });
+    const an = analyse(r); if (an.missingWeek) return res.status(400).json({ error: 'Falta el Excel del checador de esa semana.' });
+    if (!an.results) return res.status(400).json({ error: 'Esta revisión no tiene resultados.' });
+    try {
+      const pl = r.plant || 'monclova';
+      const out = await nomSerial(async () => {
+        const m = nomMeta() || {};
+        const x = await INC.fill(fs.readFileSync(nomPath()), { monday: r.monday, plant: pl, people: nominaPeople(r, an) });
+        const at = new Date().toISOString();
+        const upd = { at, by: who(req), plant: pl, plantName: A.PLANTS[pl].name, monday: r.monday, run: r.id, sheet: x.sheet, created: x.created, written: x.written, missing: x.missing.length };
+        const latest = !m.latest || r.monday > m.latest.monday ? { sheet: x.sheet, monday: r.monday } : m.latest;
+        saveNom(x.buffer, { ...m, latest, weeks: (m.weeks || 0) + (x.created ? 1 : 0), updates: [...(m.updates || []), upd].slice(-40) });
+        return x;
+      });
+      res.json({ ok: true, sheet: out.sheet, created: out.created, fixedDate: out.fixedDate, written: out.written, matched: out.matched, changedPeople: out.changedPeople, missing: out.missing, kept: out.kept, changed: out.changed, file: nomView(nomMeta()) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
 
   /* ---------- 2. Printable sheet ---------- */
   app.get('/api/asis/lista.pdf', (req, res) => {

@@ -8,7 +8,7 @@
 <link rel="preload" href="/static/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts.css?v=1">
 <link rel="stylesheet" href="/static/styles.css?v=10">
-<link rel="stylesheet" href="/static/asis.css?v=8">
+<link rel="stylesheet" href="/static/asis.css?v=9">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="stylesheet" href="/static/shell.css?v=3">
 </head>
@@ -110,6 +110,13 @@
     </details>
   </section>
 
+  <section class="panel" id="nomP">
+    <div class="panel-head"><h2>Archivo de incidencias de nómina</h2><span class="muted small" id="nomSum"></span></div>
+    <p class="muted small">El Excel de incidencias de la empresa (una hoja por semana, todas las plantas). Súbelo una vez; después de revisar cada semana, en la revisión usa <b>Pasar al archivo de incidencias</b> y aquí lo descargas ya actualizado, con el mismo formato. Si falta la hoja de la semana, se crea copiando la última.</p>
+    <div class="actions nomrow"><label class="btn filebtn"><input id="nomUp" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">Subir archivo de incidencias</label><a class="btn primary" id="nomDl" href="/api/asis/nomina.xlsx" hidden>Descargar archivo actualizado</a><span id="nomMsg" class="small" aria-live="polite"></span></div>
+    <ul class="small muted" id="nomLog"></ul>
+  </section>
+
   <section class="panel" id="histP">
     <div class="panel-head"><h2>Revisiones</h2><span class="muted small" id="limits"></span></div>
     <div id="hist"></div>
@@ -118,9 +125,10 @@
   <section class="panel" id="run" hidden>
     <div class="panel-head">
       <div><button class="btn sm quiet" id="back" type="button">Volver</button> <h2 id="runTitle" class="inline"></h2></div>
-      <div class="actions"><a class="btn primary" id="xlsBtn" href="#">Descargar Excel para nómina</a><button class="btn danger sm" id="delRun" type="button">Borrar</button></div>
+      <div class="actions"><button class="btn primary" id="nomBtn" type="button">Pasar al archivo de incidencias</button><a class="btn" id="xlsBtn" href="#">Descargar Excel de la revisión</a><button class="btn danger sm" id="delRun" type="button">Borrar</button></div>
     </div>
     <div class="progress" id="prog" hidden><div class="bar"><i id="progBar"></i></div><span id="progTxt"></span></div>
+    <div id="nomRes" class="flags" aria-live="polite"></div>
     <div id="runFlags" class="flags"></div>
     <div class="mets" id="mets"></div>
     <details class="photos" id="photosBox">
@@ -158,6 +166,6 @@
 
 <script src="/static/shell.js?v=4"></script>
 <script src="/static/retry.js?v=1"></script>
-<script src="/static/asis.js?v=23"></script>
+<script src="/static/asis.js?v=24"></script>
 </body>
 </html>

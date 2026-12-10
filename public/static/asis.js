@@ -96,6 +96,41 @@
   $('#revWeek').addEventListener('change', revLabel);
   $('#printDl').addEventListener('click', e => { if (!S || !S.roster.count) { e.preventDefault(); $('#printNote').textContent = 'Primero carga el checador.'; } });
 
+  /* ---------- nómina incidencias file ---------- */
+  function renderNom(f) {
+    $('#nomDl').hidden = !f;
+    $('#nomSum').textContent = f ? `${f.name} · ${f.weeks} semana(s) · última hoja ${f.latest ? f.latest.sheet : ''}` : 'Todavía no se ha subido';
+    const log = $('#nomLog'); log.replaceChildren();
+    for (const u of (f && f.updates) || []) log.append(h('li', null, u.upload ? `${when(u.at)} · ${u.by} subió ${u.file}`
+      : `${when(u.at)} · ${u.by}: ${u.plantName} semana ${weekTxt(u.monday)} → hoja ${u.sheet}${u.created ? ' (nueva)' : ''}, ${u.written} celda(s) cambiadas${u.missing ? `, ${u.missing} persona(s) no encontradas` : ''}`));
+  }
+  async function loadNom() { try { renderNom((await api('/api/asis/nomina')).file); } catch (e) { $('#nomSum').textContent = e.message; } }
+  $('#nomUp').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const m = $('#nomMsg'); m.textContent = 'Subiendo…';
+    const fd = new FormData(); fd.append('file', f);
+    try { const j = await api('/api/asis/nomina', { method: 'POST', body: fd }); renderNom(j.file); m.textContent = `Listo: ${j.file.weeks} hojas de semana, la última es ${j.file.latest.sheet}.`; }
+    catch (err) { m.textContent = err.message; }
+  });
+  loadNom();
+  let nomFor = null;
+  $('#nomBtn').addEventListener('click', async () => {
+    const b = $('#nomBtn'), box = $('#nomRes'); if (!RUN) return;
+    b.disabled = true; box.replaceChildren(h('div', { class: 'msg warn' }, 'Pasando la semana al archivo de incidencias…'));
+    try {
+      const j = await api(`/api/asis/runs/${RUN.id}/nomina`, { method: 'POST' });
+      renderNom(j.file);
+      const lines = [h('div', null, h('b', null, `Hoja ${j.sheet}${j.created ? ' (creada nueva, copiando la última semana)' : ''}: `), `${j.matched} persona(s) encontradas, ${j.written} celda(s) cambiadas. `, h('a', { href: '/api/asis/nomina.xlsx' }, 'Descargar archivo actualizado'))];
+      if (j.fixedDate) lines.push(h('div', { class: 'small' }, 'La fecha del lunes (F6) de esa hoja era de otra semana; se corrigió para que los días coincidan.'));
+      if (j.missing.length) lines.push(h('div', { class: 'small' }, `No están en el archivo (agrégalos a mano si deben ir): ${j.missing.map(x => `${x.id || ''} ${x.name}${x.why && x.why !== 'No está en el archivo' ? ` (${x.why})` : ''}`.trim()).join('; ')}.`));
+      const few = (list, fmt) => { const t = list.slice(0, 15).map(fmt).join('; '); return list.length > 15 ? `${t}; y ${list.length - 15} más` : t; };
+      if (j.kept.length) lines.push(h('div', { class: 'small' }, `Se dejó lo que ya tenía el archivo (la revisión dice FINJ, pero nómina ya tenía otra clave; revísalo): ${few(j.kept, x => `${x.name} ${x.day} ${x.file}`)}.`));
+      if (j.changed.length) lines.push(h('div', { class: 'small' }, `Se cambió lo que ya tenía el archivo: ${few(j.changed, x => `${x.name} ${x.day} ${x.from} → ${x.to || 'vacío'}`)}.`));
+      box.replaceChildren(h('div', { class: j.missing.length || j.kept.length ? 'msg warn' : 'msg' }, lines));
+    } catch (err) { box.replaceChildren(h('div', { class: 'msg bad' }, err.message)); }
+    finally { b.disabled = false; }
+  });
+
   $('#chkFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     const box = $('#chkMsg'); box.replaceChildren(h('div', { class: 'msg warn' }, 'Leyendo el Excel…'));
@@ -242,9 +277,9 @@
 
   /* ---------- run view ---------- */
   let RUN = null, poll = null, filter = 'todo', open = new Set();
-  function showHome() { $('#run').hidden = true; $('#home').hidden = false; $('#histP').hidden = false; $('#setP').hidden = false; $('#plantTabs').hidden = false; clearTimeout(poll); RUN = null; loadState().catch(e => alert(e.message)); }
+  function showHome() { $('#run').hidden = true; $('#home').hidden = false; $('#histP').hidden = false; $('#setP').hidden = false; $('#nomP').hidden = false; loadNom(); $('#plantTabs').hidden = false; clearTimeout(poll); RUN = null; loadState().catch(e => alert(e.message)); }
   async function showRun(id) {
-    $('#home').hidden = true; $('#histP').hidden = true; $('#setP').hidden = true; $('#plantTabs').hidden = true; $('#run').hidden = false;
+    $('#home').hidden = true; $('#histP').hidden = true; $('#setP').hidden = true; $('#nomP').hidden = true; $('#plantTabs').hidden = true; $('#run').hidden = false;
     try { RUN = await api('/api/asis/runs/' + id); } catch (e) { $('#runFlags').replaceChildren(h('div', { class: 'msg bad' }, e.message)); return; }
     renderRun();
     clearTimeout(poll);
@@ -258,6 +293,8 @@
     $('#legUnc').hidden = r.source === 'excel';
     $('#xlsBtn').href = `/api/asis/runs/${r.id}/excel`;
     $('#xlsBtn').hidden = !(an && an.results);
+    $('#nomBtn').hidden = !(an && an.results);
+    if (nomFor !== r.id) { $('#nomRes').replaceChildren(); nomFor = r.id; }
     const reading = r.status !== 'read';
     $('#prog').hidden = !reading;
     if (reading) { const rd = r.reading || { done: 0, total: r.photos.length }; $('#progBar').style.width = (rd.done / Math.max(1, rd.total) * 100) + '%'; $('#progTxt').textContent = `Leyendo ${rd.done} de ${rd.total} foto(s)… (cada foto se lee dos veces; tarda 1–2 minutos)`; }
