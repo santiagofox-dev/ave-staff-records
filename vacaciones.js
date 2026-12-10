@@ -282,11 +282,16 @@ module.exports = function (app, { state, persist, who }) {
   const SAME = { VAC: ['vacaciones', 'falta', 'kardex'], FI: ['FI', 'falta'], PSS: ['PSS'] };
   const vacKey = (plant, person, ymd, code = 'VAC') => `asis:${plant}:${numKey(person) || norm(person)}:${ymd}` + (code === 'VAC' ? '' : ':' + code);
   const codeOf = it => it.code || 'VAC';
+  const gone = (e, ymd) => e.status === 'baja' && (!e.bajaDate || ymd >= e.bajaDate);
   /** Write one item to its expediente. Returns true if something changed. */
   function applyItem(it, e, by, auto) {
     const code = codeOf(it), now = new Date().toISOString();
     e.vac = e.vac || { taken: [] }; e.vac.taken = e.vac.taken || [];
     const op = e.vac.opening;
+    if (gone(e, it.ymd)) { // dado de baja: nothing more goes to the expediente
+      Object.assign(it, { status: 'skipped', empId: e.id, why: 'Ya está dado de baja en Expedientes.', decidedBy: by, decidedAt: now, auto: !!auto });
+      return true;
+    }
     if (code === 'VAC' && op && it.ymd <= op.date) { // already inside the Kárdex / CONTPAQi balance
       Object.assign(it, { status: 'skipped', empId: e.id, why: 'Anterior a su saldo de CONTPAQi: ya está descontado ahí.', decidedBy: by, decidedAt: now, auto: !!auto });
       return true;
@@ -352,7 +357,10 @@ module.exports = function (app, { state, persist, who }) {
       const R = reg(); let n = 0;
       for (const it of Object.values(R)) {
         if (it.gone && !it.keep) { const st = it.status; delete it.gone; it.runs = []; retract(it, 'Asistencia'); if (st) n++; continue; }
-        if (it.status === 'pending' && it.empId && state.employees[it.empId]) { applyItem(it, state.employees[it.empId], it.by || 'Asistencia', true); n++; }
+        if (it.status === 'pending' && it.empId && state.employees[it.empId]) { applyItem(it, state.employees[it.empId], it.by || 'Asistencia', true); n++; continue; }
+        // applied by the first version of this to people already dado de baja: take them out again
+        const e = it.empId && state.employees[it.empId];
+        if (it.auto && it.status === 'confirmed' && e && gone(e, it.ymd)) { const k = it.key; retract(it, 'Asistencia'); R[k] = Object.assign(it, { status: 'skipped', why: 'Ya está dado de baja en Expedientes.', entryId: null }); n++; }
       }
       if (n) { persist(); console.log(`vacaciones: ${n} días de Asistencia aplicados automáticamente`); }
     } catch (e) { console.error('vacaciones auto', e); }

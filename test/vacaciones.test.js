@@ -121,6 +121,11 @@ test('VAC, FI y PSS de Asistencia pasan solos a Expedientes; si se corrige la se
   const r = call('post', '/api/vacaciones/pendientes/confirmar', { keys: [k99], emp: { [k99]: 'a' } });
   assert.strictEqual(r.done, 1);
   assert.ok(state.employees.a.vac.log.every(x => ['alta', 'baja'].includes(x.action)));
+  // someone dado de baja gets nothing more
+  state.employees.a.status = 'baja'; state.employees.a.bajaDate = '2026-11-21';
+  const before = state.employees.a.vac.taken.length;
+  m.syncRun({ ...run, id: 'r2' }, [L('2026-11-21', 'FI'), L('2026-11-22', 'FI')], 'x');
+  assert.strictEqual(state.employees.a.vac.taken.length, before);
 });
 
 test('lee el reporte de vacaciones pendientes de CONTPAQi y quita la parte proporcional', async () => {
