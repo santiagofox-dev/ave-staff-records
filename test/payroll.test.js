@@ -46,7 +46,7 @@ test('sincroniza con Contabilidad: póliza, gasto por planta y presupuesto', () 
   assert.strictEqual(per.entryState, 'posted');
   assert.strictEqual(per.depts.find(d => d.name === 'MONCLOVA').plant, 'Versigent');
   assert.strictEqual(per.depts.find(d => d.name === 'ADMINISTRATIVO').plant, N.ADMIN);
-  assert.strictEqual(per.depts.find(d => d.name === 'JUAREZ').plant, ''); // ambiguous: the user picks it
+  assert.strictEqual(per.depts.find(d => d.name === 'JUAREZ').plant, 'MTC'); // JUAREZ = MTC Juárez (Allan, Dec 10 2026)
   assert.strictEqual(N.plantFor('JUAREZ AUTOKABEL'), 'ONE'); assert.strictEqual(N.plantFor('GUADALAJARA'), N.SKIP);
   const cost = per.totals.cost;
   assert.ok(Math.abs(cost - (per.totals.perc + per.totals.fuera + per.totals.obl)) < 0.01);

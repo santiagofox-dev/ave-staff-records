@@ -177,7 +177,7 @@ const DEPT_DEFAULTS = [
   [/monclova/, 'Versigent'], [/tijuana/, 'Aptiv Tijuana'], [/wistron/, 'Wistron'], [/juarez jabil|jabil juarez|torres/, 'Jabil Torres'],
   [/chihuahua b ?1|jabil b ?1/, 'Jabil B1'], [/chihuahua b ?3|jabil b ?3/, 'Jabil B3'], [/administra|oficina|corporativo/, ADMIN],
   [/auto ?kabel/, 'ONE'], [/guadalajara/, SKIP], // ONE = Auto Kabel (Allan, Dec 2 2026); Guadalajara closed, not counted per plant
-  [/\bmtc\b/, 'MTC'], [/\bone\b/, 'ONE'], [/ford/, 'Ford'],
+  [/\bmtc\b/, 'MTC'], [/^juarez$/, 'MTC'] /* nómina department JUAREZ = MTC Juárez (Allan, Dec 10 2026) */, [/\bone\b/, 'ONE'], [/ford/, 'Ford'],
 ];
 
 module.exports = function payroll(books) {
