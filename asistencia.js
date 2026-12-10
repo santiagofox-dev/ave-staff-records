@@ -335,11 +335,12 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
     if (run.status === 'read') {
       out.analysis = analyse(run); out.sheetRows = sheetRows(run);
       if (vacaciones && out.analysis.results) {
-        // VAC days of this week go to Expedientes only after someone confirms them (Expedientes → Vacaciones)
+        // VAC / FI / PSS days of this week go to Expedientes automatically (see vacaciones.syncRun)
         const days = [];
-        for (const r of out.analysis.results) for (const d of r.days || []) if (d.final === 'VAC') days.push({ person: r.id, name: r.name, ymd: d.ymd, source: d.manual ? 'manual' : run.source || 'foto' });
+        const SYNC = ['VAC', 'FI', 'PSS']; // vacaciones, falta injustificada, permiso sin goce: they go to Expedientes on their own
+        for (const r of out.analysis.results) for (const d of r.days || []) if (SYNC.includes(d.final)) days.push({ person: r.id, name: r.name, ymd: d.ymd, code: d.final, source: d.manual ? 'manual' : run.source || 'foto' });
         // people who are in incidencias / the sheet but not in the checador
-        for (const x of out.analysis.extras || []) { const row = out.sheetRows.find(r => r.key === x.key) || {}; for (const [k, d] of Object.entries(row.days || {})) if (d && A.normClave(d.clave) === 'VAC' && A.DAYS7.includes(k)) days.push({ person: x.id, name: x.name, ymd: A.addDays(run.monday, A.DAYS7.indexOf(k)), source: run.source || 'foto' }); }
+        for (const x of out.analysis.extras || []) { const row = out.sheetRows.find(r => r.key === x.key) || {}; for (const [k, d] of Object.entries(row.days || {})) { const c = d && A.normClave(d.clave); if (SYNC.includes(c) && A.DAYS7.includes(k)) days.push({ person: x.id, name: x.name, ymd: A.addDays(run.monday, A.DAYS7.indexOf(k)), code: c, source: run.source || 'foto' }); } }
         try { vacaciones.syncRun({ id: run.id, plant: pl, site: A.PLANTS[pl].name, monday: run.monday }, days, run.by || ''); } catch (e) { console.error('vacaciones', e); }
         out.vacPending = vacaciones.pendingFor ? vacaciones.pendingFor(pl, run.monday) : null;
       }

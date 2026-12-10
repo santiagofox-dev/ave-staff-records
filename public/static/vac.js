@@ -25,7 +25,7 @@
 
   /** Kinds of entries. 'FI' (falta sin justificar) is only a record: it does not use vacation days.
       'vacaciones' and 'falta' (a falta pasada a vacaciones) use days; 'kardex' is history from CONTPAQi. */
-  const uses = t => t && t.kind !== 'FI';
+  const uses = t => t && t.kind !== 'FI' && t.kind !== 'PSS'; // faltas and permisos sin goce don't use vacation days
 
   /** Full picture for one employee as of `today` (YYYY-MM-DD).
       emp.hire, emp.vac = { opening: { date, saldo, file }, taken: [{ id, from, to, days, kind, note, by, at }] }
@@ -35,7 +35,7 @@
   function summary(emp, today) {
     const hire = emp && emp.hire;
     const vac = (emp && emp.vac) || {}, taken = (vac.taken || []).slice().sort((a, b) => (a.from || '').localeCompare(b.from || ''));
-    const out = { hire: hire || '', years: 0, months: 0, periods: [], taken, balance: null, nextAnniversary: null, nextDays: null, thisYearDays: null, proportional: null, expired: 0, prescribed: 0, advanced: 0, nextExpiry: null, takeBy: null, opening: vac.opening || null, faltas: taken.filter(t => t.kind === 'FI').length };
+    const out = { hire: hire || '', years: 0, months: 0, periods: [], taken, balance: null, nextAnniversary: null, nextDays: null, thisYearDays: null, proportional: null, expired: 0, prescribed: 0, advanced: 0, nextExpiry: null, takeBy: null, opening: vac.opening || null, faltas: taken.filter(t => t.kind === 'FI').length, permisos: taken.filter(t => t.kind === 'PSS').length };
     if (!hire || !/^\d{4}-\d{2}-\d{2}$/.test(hire) || hire > today) return out;
     // seniority
     let n = 0; while (addYears(hire, n + 1) <= today) n++;

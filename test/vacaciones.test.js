@@ -87,34 +87,40 @@ test('every change to vacaciones is editable and leaves a trace (before, after, 
   assert.strictEqual(call('put', '/api/employees/:id/vacaciones/:entry', { id: 'a', entry: 'k1' }, { from: '2025-12-09', to: '2025-12-01' }).status, 400);
 });
 
-test('VAC days from Asistencia wait for confirmation; un-marking a confirmed one asks to give it back', () => {
+test('VAC, FI y PSS de Asistencia pasan solos a Expedientes; si se corrige la semana se quitan', () => {
   const routes = {}; const app = {}; for (const m of ['get', 'post', 'put', 'patch', 'delete']) app[m] = (p, h) => { routes[m + ' ' + p] = h; };
   const state = { employees: { a: { id: 'a', number: '15', name: 'Luis Soto Rivas', hire: '2020-01-06', site: 'Jabil Chihuahua', vac: { taken: [] } } } };
   const m = require('../vacaciones')(app, { state, persist() {}, who: req => req.user });
   const call = (mth, p, body, query = {}) => { let out; routes[mth + ' ' + p]({ params: {}, body, query, user: 'laura' }, { json: x => { out = x; }, status: c => ({ json: x => { out = { status: c, ...x }; } }) }); return out; };
   const run = { id: 'r1', plant: 'jabil-chihuahua', site: 'Jabil Chihuahua', monday: '2026-11-16' };
-  const bal = () => require('../public/static/vac').summary(state.employees.a, '2026-11-26').balance;
-  const b0 = bal();
-  m.syncRun(run, [{ person: '15', name: 'SOTO RIVAS LUIS', ymd: '2026-11-17', source: 'excel' }, { person: '15', name: 'SOTO RIVAS LUIS', ymd: '2026-11-18', source: 'excel' }, { person: '99', name: 'NADIE NADIE', ymd: '2026-11-18', source: 'excel' }], 'x');
+  const VAC = require('../public/static/vac'), sum = () => VAC.summary(state.employees.a, '2026-11-26');
+  const b0 = sum().balance;
+  const L = (ymd, code, person = '15', name = 'SOTO RIVAS LUIS') => ({ person, name, ymd, code, source: 'excel' });
+  m.syncRun(run, [L('2026-11-17', 'VAC'), L('2026-11-18', 'VAC'), L('2026-11-19', 'FI'), L('2026-11-20', 'PSS'), L('2026-11-18', 'VAC', '99', 'NADIE NADIE')], 'x');
+  // applied right away: 2 vacation days taken, the falta and the permiso recorded without touching the balance
+  assert.strictEqual(sum().balance, b0 - 2);
+  assert.strictEqual(sum().faltas, 1); assert.strictEqual(sum().permisos, 1);
+  assert.deepStrictEqual(state.employees.a.vac.taken.map(t => t.kind).sort(), ['FI', 'PSS', 'vacaciones', 'vacaciones']);
+  // only the person not found in Expedientes waits
   let p = call('get', '/api/vacaciones/pendientes', {}).items;
-  assert.strictEqual(p.length, 3); assert.strictEqual(bal(), b0); // nothing taken yet
-  assert.strictEqual(p.find(x => x.person === '99').emp, null);
-  m.syncRun(run, [{ person: '15', name: 'SOTO RIVAS LUIS', ymd: '2026-11-17' }, { person: '15', name: 'SOTO RIVAS LUIS', ymd: '2026-11-18' }, { person: '99', name: 'NADIE NADIE', ymd: '2026-11-18' }], 'x'); // reopening the week: no duplicates
-  assert.strictEqual(call('get', '/api/vacaciones/pendientes', {}).items.length, 3);
-  const k17 = p.find(x => x.ymd === '2026-11-17').key, k18 = p.find(x => x.ymd === '2026-11-18' && x.person === '15').key, k99 = p.find(x => x.person === '99').key;
-  let r = call('post', '/api/vacaciones/pendientes/confirmar', { keys: [k17, k18, k99] });
-  assert.strictEqual(r.done, 2); assert.strictEqual(r.skipped.length, 1);
-  assert.strictEqual(bal(), b0 - 2);
-  call('post', '/api/vacaciones/pendientes/descartar', { keys: [k99] });
-  assert.strictEqual(call('get', '/api/vacaciones/pendientes', {}).items.length, 0);
-  // the week is corrected: the 18th is no longer VAC → it comes back as "devolver"; nothing changes until confirmed
-  m.syncRun(run, [{ person: '15', name: 'SOTO RIVAS LUIS', ymd: '2026-11-17' }], 'x');
+  assert.deepStrictEqual(p.map(x => [x.person, x.need]), [['99', 'persona']]);
+  // reopening the week: no duplicates
+  m.syncRun(run, [L('2026-11-17', 'VAC'), L('2026-11-18', 'VAC'), L('2026-11-19', 'FI'), L('2026-11-20', 'PSS'), L('2026-11-18', 'VAC', '99', 'NADIE NADIE')], 'x');
+  assert.strictEqual(state.employees.a.vac.taken.length, 4);
+  // the week is corrected: the 18th is no longer VAC and the 19th becomes PSS → taken out / swapped on their own
+  m.syncRun(run, [L('2026-11-17', 'VAC'), L('2026-11-19', 'PSS'), L('2026-11-20', 'PSS'), L('2026-11-18', 'VAC', '99', 'NADIE NADIE')], 'x');
+  assert.strictEqual(sum().balance, b0 - 1); assert.strictEqual(sum().faltas, 0); assert.strictEqual(sum().permisos, 2);
+  // an entry edited by hand is not removed silently: it asks
+  const t = state.employees.a.vac.taken.find(x => x.kind === 'vacaciones'); t.changedAt = '2026-11-25T00:00:00Z';
+  m.syncRun(run, [L('2026-11-19', 'PSS'), L('2026-11-20', 'PSS'), L('2026-11-18', 'VAC', '99', 'NADIE NADIE')], 'x');
+  assert.strictEqual(sum().balance, b0 - 1);
   p = call('get', '/api/vacaciones/pendientes', {}).items;
-  assert.deepStrictEqual(p.map(x => [x.key, x.need]), [[k18, 'devolver']]);
-  assert.strictEqual(bal(), b0 - 2);
-  call('post', '/api/vacaciones/pendientes/confirmar', { keys: [k18] });
-  assert.strictEqual(bal(), b0 - 1);
-  assert.deepStrictEqual(state.employees.a.vac.log.map(x => x.action), ['alta', 'alta', 'baja']);
+  assert.ok(p.some(x => x.ymd === '2026-11-17' && x.need === 'devolver'));
+  // picking the person for the unknown one applies it
+  const k99 = p.find(x => x.person === '99').key;
+  const r = call('post', '/api/vacaciones/pendientes/confirmar', { keys: [k99], emp: { [k99]: 'a' } });
+  assert.strictEqual(r.done, 1);
+  assert.ok(state.employees.a.vac.log.every(x => ['alta', 'baja'].includes(x.action)));
 });
 
 test('lee el reporte de vacaciones pendientes de CONTPAQi y quita la parte proporcional', async () => {

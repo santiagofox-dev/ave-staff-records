@@ -352,13 +352,13 @@ async function loadVacPend() {
   if (!$('#vacPend')) return;
   if (!j.items.length) { box.innerHTML = ''; return; }
   const empOpts = employees.filter(e => e.status !== 'baja').slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', LOC)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.number ? ' · ' + esc(e.number) : ''}${e.site ? ' · ' + esc(e.site) : ''}</option>`).join('');
-  const why = x => x.need === 'devolver' ? 'Ya no aparece como VAC en Asistencia: ¿devolverle el día?' : x.beforeKardex ? 'Anterior a su saldo del Kárdex: seguramente ya está descontado ahí.' : x.already ? `Ya tiene ${x.already.kind === 'kardex' ? 'vacaciones del Kárdex' : 'un registro'} ese día.` : x.emp ? `Saldo actual ${num1(x.emp.balance)} días` : '';
+  const why = x => x.need === 'devolver' ? `Ya no aparece como ${x.code} en Asistencia, pero el registro se editó a mano: ¿quitarlo?` : !x.emp ? 'No se encontró en Expedientes: elige a la persona.' : x.emp ? `Saldo actual ${num1(x.emp.balance)} días` : '';
   const pre = x => x.need === 'devolver' || (x.emp && !x.beforeKardex && !x.already);
-  box.innerHTML = `<div class="vmsg warn"><b>Vacaciones de Asistencia por confirmar: ${j.items.length}.</b> Los días marcados como VAC en Asistencia no se descuentan hasta que los confirmes aquí.
+  box.innerHTML = `<div class="vmsg warn"><b>Días de Asistencia por revisar: ${j.items.length}.</b> Las vacaciones (VAC), faltas injustificadas (FI) y permisos sin goce (PSS) de Asistencia pasan solos a cada expediente. Estos no se pudieron pasar solos.
     <table class="vtable"><thead><tr><th></th><th>Día</th><th>Planta</th><th>En Asistencia</th><th>En Expedientes</th><th>Nota</th></tr></thead><tbody>${j.items.map(x => `<tr>
-      <td><input type="checkbox" data-pk="${esc(x.key)}"${pre(x) ? ' checked' : ''}></td><td class="mono">${fmt(x.ymd)}</td><td>${esc(x.site || x.plant)}</td><td>${esc(x.person)} · ${esc(x.name)}${x.source === 'manual' ? '<br><span class="sub">marcado a mano</span>' : ''}</td>
+      <td><input type="checkbox" data-pk="${esc(x.key)}"${pre(x) ? ' checked' : ''}></td><td class="mono">${fmt(x.ymd)} · <b>${esc(x.code || 'VAC')}</b></td><td>${esc(x.site || x.plant)}</td><td>${esc(x.person)} · ${esc(x.name)}${x.source === 'manual' ? '<br><span class="sub">marcado a mano</span>' : ''}</td>
       <td>${x.emp ? esc(x.emp.name) : x.need === 'devolver' ? '—' : `<select data-pe="${esc(x.key)}"><option value="">No encontrado: elige a la persona</option>${empOpts}</select>`}</td><td class="small">${esc(why(x))}</td></tr>`).join('')}</tbody></table>
-    <div class="vacts"><button class="btn sm primary" type="button" id="vpOk">Confirmar seleccionados</button><button class="btn sm" type="button" id="vpNo">No descontar seleccionados</button></div></div>`;
+    <div class="vacts"><button class="btn sm primary" type="button" id="vpOk">Aplicar seleccionados</button><button class="btn sm" type="button" id="vpNo">Dejar como está</button></div></div>`;
   box.querySelectorAll('[data-pe]').forEach(sel => sel.addEventListener('change', () => { const c = box.querySelector(`[data-pk="${CSS.escape(sel.dataset.pe)}"]`); if (c && sel.value) c.checked = true; }));
   const keys = () => [...box.querySelectorAll('[data-pk]:checked')].map(c => c.dataset.pk);
   const run = async (url, body, msg) => {
@@ -388,7 +388,7 @@ function wireKdxApply() {
   });
 }
 let vacEdit = null, vacLogOpen = false; // id of the entry being edited, or 'saldo'
-const VKINDS = { FI: 'Falta sin justificar', falta: 'Falta pasada a vacaciones', vacaciones: 'Vacaciones', kardex: 'Kárdex CONTPAQi' };
+const VKINDS = { FI: 'Falta sin justificar', falta: 'Falta pasada a vacaciones', vacaciones: 'Vacaciones', PSS: 'Permiso sin goce de sueldo', kardex: 'Kárdex CONTPAQi' };
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(LOC, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 const rng = x => x && x.from ? `${fmt(x.from)}${x.to && x.to !== x.from ? ' – ' + fmt(x.to) : ''}` : '';
 function logText(l) {
@@ -410,13 +410,13 @@ function renderVac() {
   if (!e) { box.innerHTML = ''; return; }
   const s = vacOf(e);
   if (!s.hire) { box.innerHTML = '<div class="empty">Pon la <b>fecha de ingreso</b> en los datos del empleado para calcular sus vacaciones.</div>'; return; }
-  const chip = t => t.kind === 'kardex' ? '<span class="chip none">CONTPAQi</span>' : t.kind === 'FI' ? '<span class="chip bad">FI</span>' : t.kind === 'falta' ? '<span class="chip warn">Falta → vacaciones</span>' : '<span class="chip none">Vacaciones</span>';
+  const chip = t => t.kind === 'kardex' ? '<span class="chip none">CONTPAQi</span>' : t.kind === 'FI' ? '<span class="chip bad">FI</span>' : t.kind === 'falta' ? '<span class="chip warn">Falta → vacaciones</span>' : t.kind === 'PSS' ? '<span class="chip warn">Sin goce</span>' : '<span class="chip none">Vacaciones</span>';
   const acts = t => `<span class="acts">${t.kind === 'FI' ? `<button class="btn sm" data-kind="falta" data-vid="${esc(t.id)}">Pasar a vacaciones</button>` : t.kind === 'falta' ? `<button class="btn sm" data-kind="FI" data-vid="${esc(t.id)}">Volver a falta</button>` : ''}<button class="btn sm" data-vedit="${esc(t.id)}">Editar</button><button class="btn sm danger" data-delvac="${esc(t.id)}">Quitar</button></span>`;
   const editForm = t => `<form class="vedit" data-vform="${esc(t.id)}" novalidate>
       <div class="field"><label>Desde</label><input name="from" type="date" value="${esc(t.from || '')}"></div>
       <div class="field"><label>Hasta</label><input name="to" type="date" value="${esc(t.to || t.from || '')}"></div>
       <div class="field"><label>Días</label><input name="days" type="number" min="0.5" max="60" step="0.5" value="${esc(String(t.days))}"></div>
-      <div class="field"><label>Es</label>${t.kind === 'kardex' ? '<input value="Kárdex CONTPAQi" disabled>' : `<select name="kind">${['FI', 'falta', 'vacaciones'].map(k => `<option value="${k}"${k === t.kind ? ' selected' : ''}>${VKINDS[k]}</option>`).join('')}</select>`}</div>
+      <div class="field"><label>Es</label>${t.kind === 'kardex' ? '<input value="Kárdex CONTPAQi" disabled>' : `<select name="kind">${['FI', 'falta', 'vacaciones', 'PSS'].map(k => `<option value="${k}"${k === t.kind ? ' selected' : ''}>${VKINDS[k]}</option>`).join('')}</select>`}</div>
       <div class="field n"><label>Nota</label><input name="note" maxlength="200" value="${esc(t.note || '')}"></div>
       <div class="field n"><label>Motivo del cambio</label><input name="reason" maxlength="200" placeholder="Opcional"></div>
       <span class="acts"><button class="btn sm primary" type="submit">Guardar</button><button class="btn sm" type="button" data-vcancel>Cancelar</button></span></form>`;
@@ -442,7 +442,7 @@ function renderVac() {
     ${saldoHTML}
     ${s.expired > 0 ? `<div class="note">${num1(s.expired)} días son de periodos con más de 18 meses desde su aniversario: ya prescribieron (art. 516 LFT) y no cuentan en el saldo. La empresa puede darlos si quiere, pero ya no se pueden exigir.${o ? '' : ' Si ya los tomó, carga el Kárdex de CONTPAQi o regístralos.'}</div>` : ''}
     <details><summary class="small">Periodos por aniversario (${s.periods.length})</summary><table class="vtable"><thead><tr><th>Año</th><th>Aniversario</th><th class="n">Días</th><th class="n">Quedan</th><th>Darlos antes de</th><th>Vence</th></tr></thead><tbody>${s.periods.slice().reverse().map(periodRow).join('')}</tbody></table></details>
-    <div class="list">${s.taken.length ? s.taken.slice().reverse().map(t => vacEdit === t.id ? `<div class="item editing">${editForm(t)}</div>` : `<div class="item"><span><span class="t">${t.from ? rng(t) : 'Antes del registro'} · ${dias(t.days)}</span><br><span class="s">${esc(VKINDS[t.kind] || t.kind)}${t.kind === 'FI' ? ' · no descuenta vacaciones' : ''}${t.kind === 'kardex' && o && (t.from || '') <= o.date ? ' · ya incluido en el saldo inicial' : ''}${t.note ? ' · ' + esc(t.note) : ''}${t.by && t.kind !== 'kardex' ? ' · ' + esc(t.by) : ''}${t.changedBy ? ` · editado por ${esc(t.changedBy)} el ${esc(when(t.changedAt))}` : ''}</span></span>
+    <div class="list">${s.taken.length ? s.taken.slice().reverse().map(t => vacEdit === t.id ? `<div class="item editing">${editForm(t)}</div>` : `<div class="item"><span><span class="t">${t.from ? rng(t) : 'Antes del registro'} · ${dias(t.days)}</span><br><span class="s">${esc(VKINDS[t.kind] || t.kind)}${t.kind === 'FI' || t.kind === 'PSS' ? ' · no descuenta vacaciones' : ''}${t.src && String(t.src).startsWith('asis:') ? ' · desde Asistencia' : ''}${t.kind === 'kardex' && o && (t.from || '') <= o.date ? ' · ya incluido en el saldo inicial' : ''}${t.note ? ' · ' + esc(t.note) : ''}${t.by && t.kind !== 'kardex' ? ' · ' + esc(t.by) : ''}${t.changedBy ? ` · editado por ${esc(t.changedBy)} el ${esc(when(t.changedAt))}` : ''}</span></span>
       ${chip(t)}${acts(t)}</div>`).join('') : '<div class="empty">Sin faltas ni vacaciones registradas.</div>'}</div>
     <details class="vlog"${vacLogOpen ? ' open' : ''}><summary class="small">Historial de cambios (${L.length})</summary>${L.length ? `<table class="vtable"><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Antes → ahora</th></tr></thead><tbody>${L.map(l => { const [what, det] = logText(l); return `<tr><td class="mono">${esc(when(l.at))}</td><td>${esc(l.by || '')}</td><td>${esc(what)}${l.reason ? `<br><span class="sub">Motivo: ${esc(l.reason)}</span>` : ''}</td><td>${esc(det)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">Sin cambios registrados todavía. A partir de ahora cada alta, edición o baja queda aquí con quién y cuándo.</div>'}</details>`;
   box.querySelector('details.vlog').addEventListener('toggle', ev => { vacLogOpen = ev.target.open; });
@@ -485,7 +485,7 @@ $('#vacForm').addEventListener('submit', async ev => {
     $('#v_kind').dataset.last = $('#v_kind').value;
     const r = await api('POST', `/api/employees/${openId}/vacaciones`, { from: $('#v_from').value, to: $('#v_to').value, days: $('#v_days').value, kind: $('#v_kind').value, note: $('#v_note').value });
     const emp = getEmp(openId); emp.vac = r.vac; $('#vacForm').reset(); renderVac(); if (filter === 'vac') renderRoster();
-    toast($('#v_kind').dataset.last === 'FI' ? 'Falta sin justificar registrada. No descuenta vacaciones.' : `Registrado. Le quedan ${num1(r.summary.balance)} días.`);
+    toast($('#v_kind').dataset.last === 'FI' ? 'Falta sin justificar registrada. No descuenta vacaciones.' : $('#v_kind').dataset.last === 'PSS' ? 'Permiso sin goce registrado. No descuenta vacaciones.' : `Registrado. Le quedan ${num1(r.summary.balance)} días.`);
   } catch (err) { toast(err.message); }
 });
 

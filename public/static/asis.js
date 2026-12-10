@@ -302,24 +302,28 @@
     grid();
     $('#extras').replaceChildren(...(an.extras.length ? [h('h3', {}, `${X ? 'Personas en incidencias' : 'Renglones de la hoja'} que no están en el checador (${an.extras.length})`), h('ul', {}, an.extras.map(x => h('li', {}, `${X ? '' : x.sheet + ': '}${x.id || 'sin número'} ${x.name}${x.why === 'duplicado' ? ' (repetido)' : ''}${x.codes && x.codes.length ? ' · ' + [...new Set(x.codes)].join(', ') : ''}`)))] : []));
   }
-  /* VAC days of this week: they are taken from Expedientes only after someone confirms them */
+  /* VAC / FI / PSS days of this week: they go to Expedientes on their own; only what couldn't be done alone asks */
   function vacPanel(r) {
     const all = r.vacPending || []; if (!all.length) return;
-    const open = all.filter(x => x.need), sel = new Set(open.filter(x => x.need === 'devolver' || (x.emp && !x.beforeKardex && !x.already)).map(x => x.key));
+    const open = all.filter(x => x.need), sel = new Set(open.filter(x => x.need === 'devolver').map(x => x.key));
     const post = (u, b) => api(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
     const act = async (u, keys, msg) => { if (!keys.length) return; try { const j = await post(u, { keys }); RUN = await api(`/api/asis/runs/${RUN.id}`); renderRun(); const n = h('div', { class: 'msg' }, msg(j)); $('#runFlags').prepend(n); setTimeout(() => n.remove(), 8000); } catch (e) { alert(e.message); } };
-    const note = x => x.need === 'devolver' ? 'Ya no aparece como VAC. ¿Devolverle el día en Expedientes?' : !x.emp ? 'No encontrado en Expedientes: confírmalo en Expedientes → Vacaciones, donde puedes elegir a la persona.' : x.beforeKardex ? 'Es anterior a su saldo del Kárdex: seguramente ya está descontado ahí.' : x.already ? `Ya tiene ${x.already.kind === 'kardex' ? 'vacaciones del Kárdex' : 'un registro'} ese día.` : `Saldo actual ${num(x.emp.balance)} días.`;
+    const done = all.filter(x => x.status === 'confirmed'), count = c => done.filter(x => x.code === c).length;
+    const note = x => x.need === 'devolver' ? `Ya no está como ${x.code} aquí, pero su registro en Expedientes se editó a mano. ¿Quitarlo?` : x.need === 'persona' ? 'No se encontró en Expedientes: elige a la persona en Expedientes → Vacaciones.' : x.status === 'confirmed' ? 'Pasado a Expedientes' : x.why || 'No se pasó';
     const row = x => h('tr', { class: x.need ? '' : 'done' },
-      h('td', {}, x.need ? h('input', { type: 'checkbox', checked: sel.has(x.key), disabled: !x.emp && x.need !== 'devolver', onchange: e => e.target.checked ? sel.add(x.key) : sel.delete(x.key) }) : ''),
-      h('td', { class: 'mono' }, dm(x.ymd)), h('td', {}, `${x.person} ${x.name}`), h('td', {}, x.emp ? x.emp.name : '—'),
-      h('td', { class: 'small' }, x.need ? note(x) : x.status === 'confirmed' ? `Descontado por ${x.decidedBy || ''}` : `No se descontó (${x.decidedBy || ''})`));
+      h('td', {}, x.need === 'devolver' ? h('input', { type: 'checkbox', checked: sel.has(x.key), onchange: e => e.target.checked ? sel.add(x.key) : sel.delete(x.key) }) : ''),
+      h('td', { class: 'mono' }, `${dm(x.ymd)} · ${x.code}`), h('td', {}, `${x.person} ${x.name}`), h('td', {}, x.emp ? x.emp.name : '—'),
+      h('td', { class: 'small' }, note(x)));
+    const parts = [count('VAC') && `${count('VAC')} de vacaciones (se descontaron)`, count('FI') && `${count('FI')} faltas injustificadas`, count('PSS') && `${count('PSS')} permisos sin goce`].filter(Boolean);
+    const det = h('details', {}, h('summary', { class: 'small' }, `Ver los ${all.length} días`), h('table', {}, h('tbody', {}, all.map(row))));
+    if (open.length) det.open = true;
     $('#runFlags').append(h('div', { class: 'vacrev' + (open.length ? ' warn' : '') },
-      h('b', {}, open.length ? `Vacaciones (VAC) por confirmar: ${open.length}` : 'Vacaciones (VAC) de esta semana: todas revisadas'),
-      h('div', { class: 'small muted' }, 'Los días VAC no se descuentan de las vacaciones en Expedientes hasta que los confirmes.'),
-      h('table', {}, h('tbody', {}, all.map(row))),
-      open.length ? h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => act('/api/vacaciones/pendientes/confirmar', [...sel], j => `Listo: ${j.done} aplicados en Expedientes.${j.skipped.length ? ` ${j.skipped.length} sin persona en Expedientes.` : ''}`) }, 'Confirmar seleccionados'),
-        h('button', { class: 'btn', type: 'button', onclick: () => act('/api/vacaciones/pendientes/descartar', [...sel], j => `${j.done} marcados como "no descontar".`) }, 'No descontar seleccionados')) : null));
+      h('b', {}, open.length ? `Días para Expedientes por revisar: ${open.length}` : 'Expedientes actualizado'),
+      h('div', { class: 'small muted' }, parts.length ? `Pasaron solos a los expedientes: ${parts.join(', ')}. Si corriges la semana, se actualizan solos.` : 'Las vacaciones, faltas injustificadas y permisos sin goce de esta semana pasan solos a cada expediente.'),
+      det,
+      open.some(x => x.need === 'devolver') ? h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', type: 'button', onclick: () => act('/api/vacaciones/pendientes/confirmar', [...sel], j => `Listo: ${j.done} quitados de Expedientes.`) }, 'Quitar seleccionados'),
+        h('button', { class: 'btn', type: 'button', onclick: () => act('/api/vacaciones/pendientes/descartar', [...sel], j => `${j.done} se dejan como están.`) }, 'Dejarlos')) : null));
   }
   function setPhoto(n) { const img = $('#photo'); img.src = `/api/asis/runs/${RUN.id}/photo/${n}`; img.style.width = $('#zoom').value + '%'; }
   $('#zoom').addEventListener('input', e => { $('#photo').style.width = e.target.value + '%'; });
@@ -396,7 +400,7 @@
       let vacMsg = '';
       if (fin !== editing.final0 || String(hrs) !== String(editing.hours0 ?? '') || note !== (editing.note0 || '')) {
         RUN = await J(`/api/asis/runs/${RUN.id}/override`, { person: editing.person, day: editing.day, final: fin, hours: (fin === 'A' || fin === 'DT') ? hrs : '', note });
-        if (fin === 'VAC') vacMsg = 'Marcado como VAC. Confírmalo abajo en "Vacaciones por confirmar" para descontarlo de sus vacaciones en Expedientes.';
+        if (['VAC', 'FI', 'PSS'].includes(fin)) vacMsg = `Marcado como ${fin}. Se pasa solo a su expediente${fin === 'VAC' ? ' y se descuenta de sus vacaciones' : ''}.`;
         else if (editing.final0 === 'VAC') vacMsg = 'Ya no es VAC. Si ese día ya se había descontado en Expedientes, aparece abajo para devolverlo.';
       }
       renderRun();

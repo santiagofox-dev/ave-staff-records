@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const VAC = require('./public/static/vac');
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
-const KINDS = ['FI', 'falta', 'vacaciones']; // FI: falta sin justificar (no usa días) · falta: falta pasada a vacaciones
+const KINDS = ['FI', 'falta', 'vacaciones', 'PSS']; // FI: falta sin justificar (no usa días) · falta: falta pasada a vacaciones · PSS: permiso sin goce de sueldo (no usa días)
 const todayCJ = () => new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-ZÑ ]/g, ' ').replace(/\s+/g, ' ').trim();
 const toks = s => new Set(norm(s).split(' ').filter(w => w.length > 1 && !['DE', 'DEL', 'LA', 'LOS', 'LAS', 'Y'].includes(w)));
@@ -267,54 +267,103 @@ module.exports = function (app, { state, persist, who }) {
     res.json(withSummary(e));
   });
 
-  /* ---------- from Asistencia: VAC days wait for someone to confirm them ----------
+  /* ---------- from Asistencia: VAC, FI and PSS days go to Expedientes automatically ----------
      Every week reviewed in Asistencia (Excel de incidencias, fotos or the local checador) is scanned for days whose
-     result is VAC. Each one becomes an item to review; nothing is taken from Expedientes until someone confirms it.
-     If a confirmed day stops being VAC (the week is corrected), it comes back for review to return the day.
-     state.vacPending[key] = { key, plant, site, monday, ymd, person, name, runs:[], source, status: 'pending'|'confirmed'|'dismissed', gone, empId, entryId } */
+     result is VAC (vacaciones), FI (falta injustificada) or PSS (permiso sin goce de sueldo). Each one is written to
+     the person's expediente right away (Allan, Dec 10 2026: "should update automatically"); VAC takes a day of
+     vacation, FI and PSS are recorded without touching the balance. If the week is corrected and the day stops being
+     that code, the entry is taken out again. Only what can't be done alone waits for someone: a person not found in
+     Expedientes, or an entry someone already edited by hand.
+     state.vacPending[key] = { key, code, plant, site, monday, ymd, person, name, runs:[], source,
+       status: 'pending'|'confirmed'|'dismissed'|'skipped', gone, empId, entryId, auto } */
   const reg = () => (state.vacPending = state.vacPending || {});
-  const vacKey = (plant, person, ymd) => `asis:${plant}:${numKey(person) || norm(person)}:${ymd}`;
-  /** run: { id, plant, site, monday }, days: [{ person, name, ymd, source }] = the VAC days in that run now */
+  const CODE_KIND = { VAC: 'vacaciones', FI: 'FI', PSS: 'PSS' };
+  const CODE_TXT = { VAC: 'Vacaciones', FI: 'Falta injustificada', PSS: 'Permiso sin goce de sueldo' };
+  const SAME = { VAC: ['vacaciones', 'falta', 'kardex'], FI: ['FI', 'falta'], PSS: ['PSS'] };
+  const vacKey = (plant, person, ymd, code = 'VAC') => `asis:${plant}:${numKey(person) || norm(person)}:${ymd}` + (code === 'VAC' ? '' : ':' + code);
+  const codeOf = it => it.code || 'VAC';
+  /** Write one item to its expediente. Returns true if something changed. */
+  function applyItem(it, e, by, auto) {
+    const code = codeOf(it), now = new Date().toISOString();
+    e.vac = e.vac || { taken: [] }; e.vac.taken = e.vac.taken || [];
+    const op = e.vac.opening;
+    if (code === 'VAC' && op && it.ymd <= op.date) { // already inside the Kárdex / CONTPAQi balance
+      Object.assign(it, { status: 'skipped', empId: e.id, why: 'Anterior a su saldo de CONTPAQi: ya está descontado ahí.', decidedBy: by, decidedAt: now, auto: !!auto });
+      return true;
+    }
+    const has = e.vac.taken.find(t => SAME[code].includes(t.kind) && t.from <= it.ymd && (t.to || t.from) >= it.ymd && t.src !== it.key);
+    if (has) { Object.assign(it, { status: 'skipped', empId: e.id, why: 'Ya estaba registrado en su expediente.', decidedBy: by, decidedAt: now, auto: !!auto }); return true; }
+    const t = entry(e, { from: it.ymd, to: it.ymd, days: 1, kind: CODE_KIND[code], note: `${CODE_TXT[code]} en Asistencia (${it.site || it.plant})`, src: it.key }, by || 'Asistencia');
+    e.vac.taken.push(t);
+    log(e, by || 'Asistencia', 'alta', null, { id: t.id, ...pick(t) }, `${auto ? 'Automático' : 'Confirmado'} desde Asistencia (${it.site || it.plant}, semana del ${it.monday})`);
+    touch(e);
+    Object.assign(it, { status: 'confirmed', empId: e.id, entryId: t.id, decidedBy: by || 'Asistencia', decidedAt: now, auto: !!auto });
+    return true;
+  }
+  /** The day is no longer that code in Asistencia: take its entry out (unless someone edited it by hand). */
+  function retract(it, by) {
+    const R = reg();
+    if (it.status !== 'confirmed' || !it.entryId) { delete R[it.key]; return; }
+    const e = it.empId && state.employees[it.empId];
+    const t = e && e.vac && (e.vac.taken || []).find(x => x.id === it.entryId);
+    if (!t) { delete R[it.key]; return; }
+    if (t.changedAt || it.keep) { it.gone = new Date().toISOString(); return; } // edited by hand: ask
+    e.vac.taken = e.vac.taken.filter(x => x !== t);
+    log(e, by || 'Asistencia', 'baja', { id: t.id, ...pick(t) }, null, `Ya no está como ${codeOf(it)} en Asistencia: se quitó automáticamente`);
+    touch(e); delete R[it.key];
+  }
+  /** run: { id, plant, site, monday }, days: [{ person, name, ymd, source, code }] = the VAC/FI/PSS days in that run now */
   function syncRun(run, days, by) {
     const R = reg(), now = new Date().toISOString(), seen = new Set();
     let changed = false;
     for (const d of days) {
-      const k = vacKey(run.plant, d.person, d.ymd); seen.add(k);
+      const code = CODE_KIND[d.code] ? d.code : 'VAC';
+      const k = vacKey(run.plant, d.person, d.ymd, code); seen.add(k);
       let it = R[k];
       if (!it) {
         const e = findEmployee(d.person, d.name, run.site);
-        it = R[k] = { key: k, plant: run.plant, site: run.site, monday: run.monday, ymd: d.ymd, person: String(d.person), name: d.name, runs: [], source: d.source, status: 'pending', empId: e ? e.id : null, at: now, by };
+        it = R[k] = { key: k, code, plant: run.plant, site: run.site, monday: run.monday, ymd: d.ymd, person: String(d.person), name: d.name, runs: [], source: d.source, status: 'pending', empId: e ? e.id : null, at: now, by };
         changed = true;
       }
       if (!it.runs.includes(run.id)) { it.runs.push(run.id); changed = true; }
       if (it.gone) { delete it.gone; changed = true; }
       if (d.source && it.source !== d.source) { it.source = d.source; changed = true; }
+      if (it.status === 'pending' && it.empId && state.employees[it.empId]) changed = applyItem(it, state.employees[it.empId], by, true) || changed;
     }
     for (const it of Object.values(R)) {
       if (it.plant !== run.plant || it.monday !== run.monday || seen.has(it.key) || !it.runs.includes(run.id)) continue;
       it.runs = it.runs.filter(x => x !== run.id); changed = true;
-      if (it.runs.length) continue;
-      if (it.status === 'confirmed') it.gone = now; // the day was taken from Expedientes: ask whether to give it back
-      else delete R[it.key];
+      if (!it.runs.length) retract(it, by);
     }
     if (changed) persist();
   }
-  /** Asistencia deleted a run: its VAC days no longer come from it. */
+  /** Asistencia deleted a run: its days no longer come from it. */
   function dropRun(runId) {
     const R = reg(); let changed = false;
     for (const it of Object.values(R)) if (it.runs.includes(runId)) {
       it.runs = it.runs.filter(x => x !== runId); changed = true;
-      if (!it.runs.length) { if (it.status === 'confirmed') it.gone = new Date().toISOString(); else delete R[it.key]; }
+      if (!it.runs.length) retract(it, 'Asistencia');
     }
     if (changed) persist();
   }
+  // Days that were waiting for confirmation before this became automatic: apply them now (once, at start)
+  setImmediate(() => {
+    try {
+      const R = reg(); let n = 0;
+      for (const it of Object.values(R)) {
+        if (it.gone && !it.keep) { const st = it.status; delete it.gone; it.runs = []; retract(it, 'Asistencia'); if (st) n++; continue; }
+        if (it.status === 'pending' && it.empId && state.employees[it.empId]) { applyItem(it, state.employees[it.empId], it.by || 'Asistencia', true); n++; }
+      }
+      if (n) { persist(); console.log(`vacaciones: ${n} días de Asistencia aplicados automáticamente`); }
+    } catch (e) { console.error('vacaciones auto', e); }
+  });
   function pendingView(it) {
     const e = it.empId && state.employees[it.empId];
     const s = e ? VAC.summary(e, todayCJ()) : null;
-    const already = e ? ((e.vac && e.vac.taken) || []).find(t => t.kind !== 'FI' && t.from <= it.ymd && (t.to || t.from) >= it.ymd && t.src !== it.key) : null;
+    const already = e ? ((e.vac && e.vac.taken) || []).find(t => SAME[codeOf(it)].includes(t.kind) && t.from <= it.ymd && (t.to || t.from) >= it.ymd && t.src !== it.key) : null;
     const op = e && e.vac && e.vac.opening;
-    return { beforeKardex: !!(op && it.ymd <= op.date), key: it.key, plant: it.plant, site: it.site, monday: it.monday, ymd: it.ymd, person: it.person, name: it.name, source: it.source, status: it.status, gone: !!it.gone,
-      need: it.gone ? 'devolver' : it.status === 'pending' ? 'descontar' : null,
+    return { code: codeOf(it), codeText: CODE_TXT[codeOf(it)], auto: !!it.auto, why: it.why || null, beforeKardex: !!(codeOf(it) === 'VAC' && op && it.ymd <= op.date), key: it.key, plant: it.plant, site: it.site, monday: it.monday, ymd: it.ymd, person: it.person, name: it.name, source: it.source, status: it.status, gone: !!it.gone,
+      need: it.gone ? 'devolver' : it.status === 'pending' ? 'persona' : null,
       emp: e ? { id: e.id, name: e.name, number: e.number || '', site: e.site || '', balance: s.balance } : null,
       already: already ? { from: already.from, to: already.to, kind: already.kind } : null, decidedBy: it.decidedBy, decidedAt: it.decidedAt };
   }
@@ -335,17 +384,13 @@ module.exports = function (app, { state, persist, who }) {
         const e = it.empId && state.employees[it.empId];
         if (e && e.vac) {
           const t = (e.vac.taken || []).find(x => x.id === it.entryId || x.src === it.key);
-          if (t) { e.vac.taken = e.vac.taken.filter(x => x !== t); log(e, by, 'baja', { id: t.id, ...pick(t) }, null, 'Ya no está como VAC en Asistencia: se devuelve el día'); touch(e); }
+          if (t) { e.vac.taken = e.vac.taken.filter(x => x !== t); log(e, by, 'baja', { id: t.id, ...pick(t) }, null, `Ya no está como ${codeOf(it)} en Asistencia: se quita`); touch(e); }
         }
         delete R[k]; done.push(k); continue;
       }
       const empId = (b.emp && b.emp[k]) || it.empId, e = empId && state.employees[empId];
       if (!e) { skipped.push({ key: k, why: 'No se sabe a quién de Expedientes corresponde.' }); continue; }
-      e.vac = e.vac || { taken: [] }; e.vac.taken = e.vac.taken || [];
-      const t = entry(e, { from: it.ymd, to: it.ymd, days: 1, kind: 'vacaciones', note: `VAC en Asistencia (${it.site || it.plant})`, src: it.key }, by);
-      e.vac.taken.push(t); log(e, by, 'alta', null, { id: t.id, ...pick(t) }, `Confirmado desde Asistencia (${it.site || it.plant}, semana del ${it.monday})`);
-      touch(e);
-      Object.assign(it, { status: 'confirmed', empId: e.id, entryId: t.id, decidedBy: by, decidedAt: new Date().toISOString() });
+      applyItem(it, e, by, false);
       done.push(k);
     }
     persist();
