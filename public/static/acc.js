@@ -810,12 +810,21 @@
       h('div', { class: 'msg info' }, 'Lo que suben llega a Facturas de proveedores como borrador (marcadas «Portal»), con la foto del recibo adjunta y la fecha de recepción de ese día; el vencimiento cuenta los días de crédito desde ahí. Revisa y publica como cualquier factura.'),
       add,
       table([
-        { t: 'Proveedor', cls: 'w', f: v => h('span', {}, h('b', {}, v.name), v.test ? [' ', badge('draft', 'Prueba')] : null, h('div', { class: 'muted small' }, v.rfc || 'RFC pendiente: se toma de su primera factura')) },
+        { t: 'Proveedor', cls: 'w', f: v => h('span', {}, h('b', {}, v.name), v.test ? [' ', badge('draft', 'Prueba')] : null, h('div', { class: 'muted small' }, v.rfc || 'RFC pendiente: se toma de su primera factura'),
+          v.conflict ? h('div', { class: 'msg warn small' }, v.conflict.guess ? `Parece el mismo proveedor que ${v.conflict.name} (RFC ${v.conflict.rfc}), que ya tiene facturas registradas. Si es él, únelos para que vea todo y pueda subir facturas. ` : `Sus facturas ya están registradas en otro registro: ${v.conflict.name} (RFC ${v.conflict.rfc}). Por eso no le aparecían. `,
+            canEdit() ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+              if (!(await confirmDlg(`¿Unir el acceso de ${v.name} con ${v.conflict.name}?`, `El usuario y la contraseña del proveedor pasan a ${v.conflict.name}, que es el registro con su RFC y sus facturas. Desde ahí verá todas sus facturas; tendrá que volver a entrar al portal.`, 'Unir'))) return;
+              if (await act(() => post(`/api/acc/portal/${v.id}/link`, { target: v.conflict.partnerId }), 'Acceso unido.')) render();
+            } }, 'Unir') : null) : null) },
         { t: 'Crédito', f: v => v.terms ? `${v.terms} días` : 'Contado' },
         { t: 'Usuario', f: v => v.username ? h('span', {}, h('span', { class: 'mono' }, v.username), h('div', { class: 'muted small' }, v.lastLogin ? 'Entró ' + fts(v.lastLogin) : 'Aún no entra', v.changedByVendor ? ' · cambió su contraseña' : '')) : h('span', { class: 'muted' }, 'Sin cuenta') },
         { t: 'Subidas', n: 1, f: v => String(v.uploads) },
         { t: 'Por revisar', n: 1, f: v => v.pending ? h('a', { href: '#/docs/ap?' + qs({ origin: 'portal', state: 'draft', partner: v.id }) }, String(v.pending)) : '0' },
-        { t: 'Última', f: v => v.last ? fts(v.last) : '—' },
+        { t: 'Última', f: v => h('span', {}, v.last ? fts(v.last) : '—',
+          v.lastTry && !v.lastTry.created && !v.lastTry.already ? h('div', { class: 'small bad' }, `Intento ${fts(v.lastTry.at)} sin guardar`) : null,
+          (v.attempts || []).length ? h('div', {}, h('button', { class: 'btn sm quiet', type: 'button', onclick: () => dialog(`Cargas de ${v.name}`, h('ul', { class: 'stack small' }, v.attempts.map(a => h('li', {},
+            h('b', {}, fts(a.at)), ` · ${a.plant} · ${(a.files || []).join(', ')} → ${a.created} nueva(s), ${a.already} ya registrada(s)${a.conflicts ? `, ${a.conflicts} en otro registro` : ''}`,
+            (a.reasons || []).length ? h('div', { class: 'muted' }, a.reasons.join(' · ')) : null)))) }, 'Ver cargas')) : null) },
         { t: 'Estado', f: v => v.enabled ? badge('posted', 'Activo') : badge('cancelled', 'Pausado') },
         { t: 'Enlace', f: v => h('span', { class: 'acts' },
           h('button', { class: 'btn sm', type: 'button', onclick: () => copy(v.link, 'Enlace copiado.') }, 'Copiar enlace'),

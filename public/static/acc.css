@@ -258,3 +258,4 @@ tr.drop td{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-sh
 .t .selbox{display:flex;align-items:center;justify-content:center;min-width:40px;min-height:36px;margin:-6px -8px;cursor:pointer;border-radius:6px}
 .t .selbox:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .fpart{padding:2px 0}.fpart+.fpart{border-top:1px dashed var(--line)}
+.small.bad,div.bad{color:var(--bad);font-weight:600}

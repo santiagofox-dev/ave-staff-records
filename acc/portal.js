@@ -101,11 +101,20 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
     getBooks().save(); setSession(res, req.vendor); res.json({ ok: true });
   });
 
+  /* An invoice is the supplier's when it is on their record, or when its XML was issued with their RFC (the same
+     supplier can have a second record, e.g. one created by the accountant's import before the portal account). */
+  const emisorRfc = d => String((d.cfdi && d.cfdi.emisor && d.cfdi.emisor.rfc) || '').toUpperCase();
+  const ownsDoc = (v, d) => d.partnerId === v.id || (!!v.rfc && emisorRfc(d) === String(v.rfc).toUpperCase());
+  /* every upload is remembered on the supplier, also the ones where nothing was saved, so we can see why */
+  function noteAttempt(v, a) {
+    v.portal.attempts = [...(v.portal.attempts || []), a].slice(-25);
+  }
+
   app.get('/api/portal/me', needVendor, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const b = getBooks(), v = req.vendor;
     // the supplier only sees what they uploaded themselves, and invoices of ours they sent too (to confirm or already confirmed)
-    const docs = b.db.docs.filter(d => d.partnerId === v.id && TYPES[d.type].side === 'ap' && d.state !== 'erased' && (d.portal || d.vendorReview)).sort((a, c) => (c.received || c.date).localeCompare(a.received || a.date)).slice(0, 60)
+    const docs = b.db.docs.filter(d => ownsDoc(v, d) && TYPES[d.type].side === 'ap' && d.state !== 'erased' && (d.portal || d.vendorReview)).sort((a, c) => (c.received || c.date).localeCompare(a.received || a.date)).slice(0, 60)
       .map(d => ({ ...reviewView(b, d), status: statusOf(b, d) }));
     res.json({ vendor: { name: v.name, rfc: v.rfc || '', terms: v.terms || 0, username: v.portal.account.username, test: !!v.portal.test }, company: { name: b.db.company.name }, plants: plantsFor(b), plantGroups: plantGroups(b), docs });
   });
@@ -129,7 +138,7 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
         const b = getBooks(), v = req.vendor, body = req.body || {};
         const ok = body.ok === true || body.ok === 'true', comment = body.comment, plant = body.plant;
         const d = b.doc(String(body.id || ''));
-        if (!d || d.partnerId !== v.id || d.state === 'erased' || !(d.portal || d.vendorReview)) return res.status(404).json({ error: 'No encontramos esa factura.' });
+        if (!d || !ownsDoc(v, d) || d.state === 'erased' || !(d.portal || d.vendorReview)) return res.status(404).json({ error: 'No encontramos esa factura.' });
         const name = f => Buffer.from(f.originalname, 'latin1').toString('utf8');
         const recs = ((req.files || {}).recibo || []).filter(f => IMG.test(name(f)) || IMG_TYPES.test(f.mimetype));
         for (const f of recs) {
@@ -190,8 +199,28 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
         }
         // already registered by us: attach their receipt photo and ask them to confirm our data
         const keyU = s => String(s || '').toUpperCase();
-        const already = [...new Set(out.duplicates.map(x => x.id || (b.db.docs.find(d => x.uuid && keyU(d.uuid) === keyU(x.uuid) && d.state !== 'erased') || {}).id).filter(Boolean))]
-          .map(id => b.doc(id)).filter(d => d && d.partnerId === v.id && d.state !== 'erased');
+        const dupDocs = [...new Set(out.duplicates.map(x => x.id || (b.db.docs.find(d => x.uuid && keyU(d.uuid) === keyU(x.uuid) && d.state !== 'erased') || {}).id).filter(Boolean))]
+          .map(id => b.doc(id)).filter(d => d && d.state !== 'erased');
+        const already = dupDocs.filter(d => ownsDoc(v, d));
+        // already registered under another supplier record with the RFC of the XML: keep their photo there and flag
+        // the account so it can be joined to that record (before, this was silently dropped — Dec 12 2026)
+        const conflicts = dupDocs.filter(d => !ownsDoc(v, d) && emisorRfc(d) && TYPES[d.type].side === 'ap');
+        for (const d of conflicts) {
+          for (const f of recs) {
+            const sha = crypto.createHash('sha1').update(f.buffer).digest('hex').slice(0, 16);
+            if ((d.files || []).some(x => x.sha === sha)) continue;
+            d.files.push({ ...storeFile(b, `Recibo de entrega (proveedor)${(path.extname(name(f)) || '.jpg').toLowerCase()}`, f.buffer), kind: 'img', receipt: true });
+          }
+          d.warnings = [`El proveedor la volvió a subir desde el portal (cuenta «${v.name}») el ${recv} con foto del recibo; esa cuenta está en otro registro de proveedor: únelos en Portal de proveedores.`, ...(d.warnings || []).filter(w => !/^El proveedor la volvió a subir desde el portal/.test(w))];
+          if (!d.vendorReview || d.vendorReview.status !== 'ok') d.vendorReview = { ...(d.vendorReview || {}), status: d.vendorReview && d.vendorReview.status === 'disputed' ? 'disputed' : 'pending', at, plant: plantName };
+          const o = b.partner(d.partnerId);
+          v.portal.conflict = { rfc: emisorRfc(d), partnerId: d.partnerId, name: o ? o.name : '', at };
+        }
+        for (const e of out.errors) {
+          const m = /El RFC (\S+) pertenece a otro proveedor registrado/.exec(e.error || '');
+          const o = m && b.findPartnerByRfc(m[1]);
+          if (o && o.id !== v.id) v.portal.conflict = { rfc: m[1], partnerId: o.id, name: o.name, at };
+        }
         for (const d of already) {
           for (const f of recs) {
             const sha = crypto.createHash('sha1').update(f.buffer).digest('hex').slice(0, 16);
@@ -200,9 +229,15 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
           }
           if (!d.vendorReview || d.vendorReview.status !== 'ok') d.vendorReview = { ...(d.vendorReview || {}), status: d.vendorReview && d.vendorReview.status === 'disputed' ? 'disputed' : 'pending', at, plant: plantName };
         }
-        b.log(`Proveedor: ${v.name}`, 'subió desde el portal', 'facturas', v.id, `${created.length} facturas nuevas, ${already.length} ya registradas, para ${plantName}, ${recs.length} fotos`);
+        const reasons = [...out.errors.map(e => `${e.file}: ${e.error}`), ...out.skipped.map(x => `${x.file}: ${x.reason}`)];
+        if (conflicts.length) reasons.push(`${conflicts.length} ya registrada(s) en otro registro del proveedor (RFC ${emisorRfc(conflicts[0])})`);
+        noteAttempt(v, { at, plant: plantName, files: fact.map(f => f.name).slice(0, 8), created: created.length, already: already.length, conflicts: conflicts.length, reasons: reasons.slice(0, 8) });
+        b.log(`Proveedor: ${v.name}`, 'subió desde el portal', 'facturas', v.id, `${created.length} facturas nuevas, ${already.length} ya registradas, para ${plantName}, ${recs.length} fotos${reasons.length ? ' · ' + reasons.join(' · ') : ''}`);
         b.save();
-        res.json({ plant: plantName, review: already.map(d => reviewView(b, d)), created: created.map(d => ({ folio: `${d.serie || ''}${d.folio || ''}`, total: d.total, due: d.due })), duplicates: out.duplicates.length, errors: out.errors.map(e => e.error), skipped: out.skipped.map(s => s.reason), pdfOnly: out.created.filter(c => c.pdfOnly).length });
+        if (conflicts.length) out.errors.push(...conflicts.map(d => ({ error: `La factura ${d.serie || ''}${d.folio || ''} ya la tenemos registrada con tu RFC ${emisorRfc(d)}; guardamos tu foto del recibo y avisamos a Grupo AVE para que aparezca en tu cuenta. No tienes que volver a subirla.` })));
+        const errs = out.errors.map(e => /pertenece a otro proveedor registrado/.test(e.error || '') ? { ...e, error: `Tu RFC ya está dado de alta en Grupo AVE en otro registro de proveedor, por eso no se guardó ${e.file || 'la factura'}. Ya avisamos a Grupo AVE para unirlo a tu cuenta; vuelve a subirla cuando te confirmen.` } : e);
+        out.errors.length = 0; out.errors.push(...errs);
+        res.json({ plant: plantName, review: already.map(d => reviewView(b, d)), created: created.map(d => ({ folio: `${d.serie || ''}${d.folio || ''}`, total: d.total, due: d.due })), duplicates: out.duplicates.length - conflicts.length, errors: out.errors.map(e => e.error), skipped: out.skipped.map(s => s.reason), pdfOnly: out.created.filter(c => c.pdfOnly).length });
       } catch (e) { next(e); }
     });
   });
@@ -216,10 +251,16 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
     list(req) {
       const b = getBooks();
       return b.db.partners.filter(p => p.portal).map(p => {
-        const docs = b.db.docs.filter(d => d.partnerId === p.id && d.portal);
+        const docs = b.db.docs.filter(d => d.portal && ownsDoc(p, d));
         const last = docs.map(d => d.portal.at).sort().pop() || null, acc = p.portal.account || null;
+        const tries = p.portal.attempts || [], lastTry = tries[tries.length - 1] || null;
+        const conflict = p.portal.conflict && b.partner(p.portal.conflict.partnerId) && !(b.partner(p.portal.conflict.partnerId).portal || {}).enabled ? p.portal.conflict : null;
+        // no RFC yet: a record with an RFC whose name contains this one's is very likely the same supplier
+        const words = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(s\.?\s?a\.?|de|c\.?v\.?|r\.?l\.?|sapi|sas|la|el|los|las|y)\b/g, ' ').replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+        const mine = words(p.name), twin = !conflict && !p.rfc && !p.portal.test && mine.length >= 2 && b.db.partners.find(o => o.id !== p.id && o.rfc && !(o.portal && o.portal.enabled) && (w => mine.every(x => w.includes(x)))(words(o.name)));
+        const suggest = conflict || (twin ? { rfc: twin.rfc, partnerId: twin.id, name: twin.name, guess: true } : null);
         return { test: !!p.portal.test, id: p.id, name: p.name, rfc: p.rfc, terms: p.terms, region: p.portal.region, enabled: !!p.portal.enabled, link: `${base(req)}/proveedor/${p.portal.token}`, login: `${base(req)}/proveedores`,
-          username: acc ? acc.username : '', hasPassword: !!(acc && acc.hash), canShow: !!(acc && acc.sealed), lastLogin: acc ? acc.lastLogin || null : null, changedByVendor: !!(acc && acc.changedByVendor), uploads: docs.length, pending: docs.filter(d => d.state === 'draft').length, last };
+          username: acc ? acc.username : '', hasPassword: !!(acc && acc.hash), canShow: !!(acc && acc.sealed), lastLogin: acc ? acc.lastLogin || null : null, changedByVendor: !!(acc && acc.changedByVendor), uploads: docs.length, pending: docs.filter(d => d.state === 'draft').length, last, lastTry, attempts: tries.slice(-10).reverse(), conflict: suggest };
       }).sort((a, c) => a.name.localeCompare(c.name, 'es'));
     },
     enable(req, partnerId, region, user, test) {
@@ -229,6 +270,23 @@ module.exports = function portal(app, { books: getBooks, pdf, publicUrl, secret 
       p.supplier = true;
       b.log(user, 'activó portal', 'contacto', p.id, p.name);
       return p;
+    },
+    /* Move a supplier's portal account onto their other record (the one with the RFC and the invoices), so what they
+       uploaded and what we already had show up together. Drafts the account created move with it. */
+    link(partnerId, targetId, user) {
+      const b = getBooks(), p = b.partner(partnerId), t = b.partner(targetId);
+      if (!p || !p.portal || !t || p.id === t.id) { const e = new Error('No se encontró el proveedor.'); e.status = 404; throw e; }
+      if (t.portal && t.portal.enabled) { const e = new Error(`${t.name} ya tiene su propio acceso al portal.`); e.status = 400; throw e; }
+      if (p.rfc && t.rfc && p.rfc !== t.rfc) { const e = new Error(`Los RFC no coinciden (${p.rfc} y ${t.rfc}).`); e.status = 400; throw e; }
+      let moved = 0;
+      for (const d of b.db.docs) if (d.partnerId === p.id && d.state === 'draft') { d.partnerId = t.id; moved++; }
+      t.portal = { ...p.portal, conflict: undefined, region: p.portal.region || (t.portal && t.portal.region) };
+      delete t.portal.conflict;
+      t.supplier = true;
+      if (!t.terms && p.terms) t.terms = p.terms;
+      delete p.portal;
+      b.log(user, 'unió el acceso al portal', 'contacto', t.id, `${p.name} → ${t.name}${moved ? `, ${moved} borradores movidos` : ''}`);
+      return { ok: true, moved, name: t.name };
     },
     disable(partnerId, user) { const b = getBooks(), p = b.partner(partnerId); if (p && p.portal) { p.portal.enabled = false; b.log(user, 'pausó el acceso al portal', 'contacto', p.id, p.name); } return p; },
     regenerate(partnerId, user) { const b = getBooks(), p = b.partner(partnerId); if (p && p.portal) { p.portal.token = newToken(); b.log(user, 'cambió el enlace del portal', 'contacto', p.id, p.name); } return p; },
