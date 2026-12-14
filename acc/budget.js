@@ -1,7 +1,8 @@
 'use strict';
 /* Presupuesto semanal por sucursal (Vero, Nov 2026): a weekly spending cap per site and category.
-   Spending = supplier payments made that week (by the plant of each invoice paid and the supplier's category)
-   + manual entries (nómina, IMSS, etc.). Facturas cargadas that week are shown next to it as what is coming. */
+   Spending ("compras", the default since Dec 14 2026): every supplier factura dated that week, paid or not — credit
+   purchases count in the week they were bought, not when they are paid (Allan). The other view ("pagos") counts the
+   supplier payments made that week. Both add nómina and the manual entries (IMSS, etc.). */
 const { randomBytes } = require('crypto');
 const FOOD = require('./food');
 
@@ -107,13 +108,13 @@ function removeSpend(books, id, user) {
 }
 
 /** Week report: per site and category, budget vs paid (payments + manual) and facturas cargadas. */
-function report(books, weekIn) {
-  const week = mondayOf(weekIn), end = addDays(week, 6);
+function report(books, weekIn, basisIn) {
+  const week = mondayOf(weekIn), end = addDays(week, 6), basis = basisIn === 'pagos' ? 'pagos' : 'compras';
   const S = sites(books), siteOfPlant = {};
   for (const s of S) for (const p of s.plants) siteOfPlant[p] = s.id;
   const { amounts, from } = budgetFor(books, week);
   const cell = {};
-  const get = (site, cat) => { const k = site + '|' + cat; return cell[k] = cell[k] || { paid: 0, manual: 0, payroll: 0, items: [] }; };
+  const get = (site, cat) => { const k = site + '|' + cat; return cell[k] = cell[k] || { paid: 0, bought: 0, manual: 0, payroll: 0, items: [], buyItems: [] }; };
   const catOf = (d, p) => (d && d.budgetCat) || (p && p.budgetCat) || 'sin';
   const siteOfPartner = p => { const ss = [...new Set((p && p.plants || []).map(x => siteOfPlant[x]).filter(Boolean))]; return ss.length === 1 ? ss[0] : null; };
   const siteOfDoc = (d, p) => { const pl = books.plantOf(d); return pl ? siteOfPlant[pl] || 'otras' : siteOfPartner(p) || 'sin'; };
@@ -129,6 +130,21 @@ function report(books, weekIn) {
       const amount = r2(sg * d.totalMxn * part.frac), f = foodSpent[part.plant] = foodSpent[part.plant] || { paid: 0, items: [] };
       f.paid = r2(f.paid + amount);
       f.items.push({ date: d.date, partner: p ? p.name : '', doc: `${d.serie || ''}${d.folio || ''}` || d.number || '', docId: d.id, cat: CAT_LABEL[part.cat], amount, draft: d.state === 'draft', pay: books.payState ? books.payState(d) : '' });
+    }
+  }
+  // facturas dated this week (the purchase, paid or not, by the plant and concept of each part)
+  const uncatBuy = {};
+  for (const d of books.db.docs) {
+    if ((d.state !== 'posted' && d.state !== 'draft') || d.erased || !TYPES[d.type] || TYPES[d.type].side !== 'ap' || d.date < week || d.date > end) continue;
+    const p = books.partner(d.partnerId), sg = TYPES[d.type].sign, total = r2(sg * (d.totalMxn || 0));
+    if (!total) continue;
+    const parts = d.splits && d.splits.length ? books.splitsOf(d).map(x => ({ site: x.plant ? siteOfPlant[x.plant] || 'otras' : 'sin', cat: x.cat || 'sin', amount: r2(total * x.frac), plant: x.plant, split: true }))
+      : [{ site: siteOfDoc(d, p), cat: catOf(d, p), amount: total, plant: books.plantOf(d) || '' }];
+    const st = d.state === 'draft' ? 'borrador' : books.payState ? books.payState(d) : '';
+    for (const part of parts) {
+      const c = get(part.site, part.cat); c.bought = r2(c.bought + part.amount);
+      c.buyItems.push({ kind: 'factura', id: d.id, number: `${d.serie || ''}${d.folio || ''}` || d.number || 'factura', date: d.date, partner: p ? p.name : '', partnerId: p ? p.id : null, doc: '', docId: d.id, catOwn: !!d.budgetCat, partnerCat: (p && p.budgetCat) || '', plant: part.plant, split: !!part.split, amount: part.amount, pay: st, due: d.due || '', credit: sg < 0 });
+      if (part.cat === 'sin' && p) { const u = uncatBuy[p.id] = uncatBuy[p.id] || { partnerId: p.id, name: p.name, paid: 0, guess: guessCat(p.name) }; u.paid = r2(u.paid + part.amount); }
     }
   }
   // payments made this week
@@ -154,7 +170,6 @@ function report(books, weekIn) {
       if (cat === 'sin' && p) { const u = uncategorized[p.id] = uncategorized[p.id] || { partnerId: p.id, name: p.name, paid: 0, guess: guessCat(p.name) }; u.paid = r2(u.paid + rest); }
     }
   }
-  // unpaid facturas never count here: a factura enters the weekly budget only through its payment
   // manual entries (nómina, IMSS, …)
   const manual = store(books).spend.filter(e => e.date >= week && e.date <= end);
   for (const e of manual) { const c = get(e.site, e.cat); c.manual = r2(c.manual + e.amount); }
@@ -171,14 +186,18 @@ function report(books, weekIn) {
     const cats = [...CATS.map(c => c[0]), 'sin'].filter(k => bud[k] || cell[s.id + '|' + k]);
     if (!cats.length && (s.id === 'otras' || s.id === 'sin' || s.id === 'admin')) continue;
     const rows = cats.map(k => {
-      const c = cell[s.id + '|' + k] || { paid: 0, manual: 0, payroll: 0, items: [] };
-      const budget = r2(bud[k] || 0), spent = r2(c.paid + c.manual + c.payroll);
-      return { cat: k, label: CAT_LABEL[k], budget, paid: c.paid, manual: c.manual, payroll: c.payroll, spent, available: r2(budget - spent), pct: budget ? Math.round(spent / budget * 100) : null, items: c.items.sort((a, b) => a.date.localeCompare(b.date)) };
-    });
-    const t = rows.reduce((a, r) => ({ budget: a.budget + r.budget, spent: a.spent + r.spent }), { budget: 0, spent: 0 });
-    out.push({ id: s.id, name: s.name, plants: s.plants, rows, totals: { budget: r2(t.budget), spent: r2(t.spent), available: r2(t.budget - t.spent), pct: t.budget ? Math.round(t.spent / t.budget * 100) : null } });
+      const c = cell[s.id + '|' + k] || { paid: 0, bought: 0, manual: 0, payroll: 0, items: [], buyItems: [] };
+      const budget = r2(bud[k] || 0), suppliers = basis === 'compras' ? c.bought : c.paid, spent = r2(suppliers + c.manual + c.payroll);
+      const nom = c.items.filter(i => i.kind === 'nomina'), list = basis === 'compras' ? [...c.buyItems, ...nom] : c.items;
+      // unpaid part of this week's purchases (what is still owed for them)
+      const owed = r2(c.buyItems.reduce((a, it) => a + (it.pay === 'pagado' || it.credit ? 0 : it.amount), 0));
+      return { cat: k, label: CAT_LABEL[k], budget, paid: c.paid, bought: c.bought, owed, manual: c.manual, payroll: c.payroll, spent, available: r2(budget - spent), pct: budget ? Math.round(spent / budget * 100) : null, items: list.sort((a, b) => a.date.localeCompare(b.date)) };
+    }).filter(r => r.budget || r.spent || r.paid || r.bought);
+    const t = rows.reduce((a, r) => ({ budget: a.budget + r.budget, spent: a.spent + r.spent, paid: a.paid + r.paid + r.manual + r.payroll, bought: a.bought + r.bought + r.manual + r.payroll, owed: a.owed + r.owed }), { budget: 0, spent: 0, paid: 0, bought: 0, owed: 0 });
+    if (!rows.length && (s.id === 'otras' || s.id === 'sin' || s.id === 'admin')) continue;
+    out.push({ id: s.id, name: s.name, plants: s.plants, rows, totals: { budget: r2(t.budget), spent: r2(t.spent), paid: r2(t.paid), bought: r2(t.bought), owed: r2(t.owed), available: r2(t.budget - t.spent), pct: t.budget ? Math.round(t.spent / t.budget * 100) : null } });
   }
-  const g = out.reduce((a, s) => ({ budget: a.budget + s.totals.budget, spent: a.spent + s.totals.spent }), { budget: 0, spent: 0 });
+  const g = out.reduce((a, s) => ({ budget: a.budget + s.totals.budget, spent: a.spent + s.totals.spent, paid: a.paid + s.totals.paid, bought: a.bought + s.totals.bought, owed: a.owed + s.totals.owed }), { budget: 0, spent: 0, paid: 0, bought: 0, owed: 0 });
   // food purchases per plant (the Friday message): budget vs what was paid to food suppliers for that plant
   const fw = FOOD.forWeek(books, week), known = new Set(books.plantNames ? books.plantNames() : []);
   const foodRows = Object.entries(fw.plants).map(([plant, v]) => { const f = foodSpent[plant] || { paid: 0, items: [] }; return { plant, budget: v.total, lines: v.lines, parts: (v.parts || []).map(x => ({ ...x, carried: x.from !== week })), from: v.from, weekNo: v.weekNo, carried: v.from !== week, inBooks: known.has(plant), spent: f.paid, available: r2(v.total - f.paid), pct: v.total ? Math.round(f.paid / v.total * 100) : null, items: f.items.sort((a, b) => a.date.localeCompare(b.date)) }; });
@@ -186,9 +205,9 @@ function report(books, weekIn) {
   foodRows.sort((a, b) => (b.budget - a.budget) || a.plant.localeCompare(b.plant));
   const food = { own: fw.own, weekNo: fw.weekNo, rows: foodRows, totals: { budget: r2(foodRows.reduce((a, x) => a + x.budget, 0)), spent: r2(foodRows.reduce((a, x) => a + x.spent, 0)) } };
   food.totals.available = r2(food.totals.budget - food.totals.spent);
-  return { week, end, budgetFrom: from, food, sites: out, totals: { budget: r2(g.budget), spent: r2(g.spent), available: r2(g.budget - g.spent) },
+  return { week, end, basis, budgetFrom: from, food, sites: out, totals: { budget: r2(g.budget), spent: r2(g.spent), paid: r2(g.paid), bought: r2(g.bought), owed: r2(g.owed), available: r2(g.budget - g.spent) },
     manual: manual.map(e => ({ ...e, label: CAT_LABEL[e.cat], siteName: (S.find(s => s.id === e.site) || {}).name || e.site })),
-    uncategorized: Object.values(uncategorized).sort((a, b) => b.paid - a.paid),
+    uncategorized: Object.values(basis === 'compras' ? uncatBuy : uncategorized).sort((a, b) => b.paid - a.paid),
     cats: CATS.map(([id, label]) => ({ id, label })), siteList: S.map(s => ({ id: s.id, name: s.name, plants: s.plants })) };
 }
 

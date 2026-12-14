@@ -259,3 +259,5 @@ tr.drop td{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-sh
 .t .selbox:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .fpart{padding:2px 0}.fpart+.fpart{border-top:1px dashed var(--line)}
 .small.bad,div.bad{color:var(--bad);font-weight:600}
+.seg{display:inline-flex;gap:0;margin-left:auto}.seg .btn{border-radius:0}.seg .btn:first-child{border-radius:8px 0 0 8px}.seg .btn:last-child{border-radius:0 8px 8px 0}
+.bil .chip{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--line,#eee)}.bil .chip.ok{background:#e3f4e8;color:#1a7f37}.bil .chip.warn{background:#fff4d6;color:#8a5a00}.bil .chip.bad{background:#fde6e4;color:#b42318}

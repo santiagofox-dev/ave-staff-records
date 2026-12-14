@@ -1102,8 +1102,9 @@
   const wkAdd = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const fdm = d => { const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']; return `${+d.slice(8)} ${M[+d.slice(5, 7) - 1]}`; };
   route(/^presupuesto$/, async (m, q) => {
-    const r = await get('/api/acc/budget?' + qs({ week: q.week || today() }));
-    const wk = r.week;
+    const r = await get('/api/acc/budget?' + qs({ week: q.week || today(), base: q.base || '' }));
+    const wk = r.week, compras = r.basis === 'compras', spentWord = compras ? 'Gastado' : 'Pagado';
+    const goWk = (week, base) => go('presupuesto', { week, ...(base || q.base ? { base: base || q.base } : {}) });
     const bar = (pct, over) => { const b = h('div', { class: 'pbar' + (over ? ' over' : '') }, h('i', {})); b.firstChild.style.width = Math.min(100, pct || 0) + '%'; return b; };
     const editAmts = {};
     const siteCard = st => {
@@ -1114,21 +1115,21 @@
         : st.rows.flatMap(row => {
           const o = row.budget ? row.spent > row.budget : false, key = st.id + '|' + row.cat, open = budState.open.has(key);
           const tr = h('tr', { class: 'click' + (o ? ' overrow' : '') + (row.cat === 'sin' ? ' warnrow' : '') },
-            h('td', {}, row.label, row.payroll ? h('span', { class: 'muted small' }, ` · ${money(row.payroll)} de Nómina`) : null, row.manual ? h('span', { class: 'muted small' }, ` · ${money(row.manual)} a mano`) : null),
+            h('td', {}, row.label, row.payroll ? h('span', { class: 'muted small' }, ` · ${money(row.payroll)} de Nómina`) : null, row.manual ? h('span', { class: 'muted small' }, ` · ${money(row.manual)} a mano`) : null, compras && row.owed ? h('span', { class: 'muted small' }, ` · ${money(row.owed)} por pagar`) : null),
             h('td', { class: 'n' }, row.budget ? money(row.budget) : '—'), h('td', { class: 'n' }, money(row.spent)),
             h('td', { class: 'n' + (row.available < 0 ? ' neg' : '') }, row.budget ? money(row.available) : ''),
             h('td', { class: 'barcell' }, row.budget ? [bar(row.pct, o), h('span', { class: 'small' + (o ? ' neg' : ' muted') }, row.pct + '%')] : null));
           tr.addEventListener('click', () => { open ? budState.open.delete(key) : budState.open.add(key); render(); });
-          const det = open ? h('tr', { class: 'det' }, h('td', { colspan: 5 }, row.items.length ? h('ul', { class: 'budlist' }, row.items.map(it => budItem(it, st, row))) : h('span', { class: 'muted small' }, row.manual ? 'Solo hay gastos capturados a mano (abajo).' : 'Sin pagos esta semana.'))) : null;
+          const det = open ? h('tr', { class: 'det' }, h('td', { colspan: 5 }, row.items.length ? h('ul', { class: 'budlist' }, row.items.map(it => budItem(it, st, row))) : h('span', { class: 'muted small' }, row.manual ? 'Solo hay gastos capturados a mano (abajo).' : compras ? 'Sin facturas esta semana.' : 'Sin pagos esta semana.'))) : null;
           if (canEdit()) dropTarget(tr, st, row.cat);
           return [tr, det];
         });
       return h('section', { class: 'panel budcard' + (over ? ' over' : '') },
         h('div', { class: 'ph' }, h('div', {}, h('b', {}, st.name), st.plants.length ? h('span', { class: 'muted small' }, ' · ' + st.plants.join(', ')) : null),
-          t.budget ? h('div', { class: 'small' }, h('b', { class: over ? 'neg' : '' }, money(t.spent)), ` de ${money(t.budget)} · disponible `, h('b', { class: t.available < 0 ? 'neg' : '' }, money(t.available))) : h('div', { class: 'small' }, `Pagado ${money(t.spent)}`)),
+          t.budget ? h('div', { class: 'small' }, h('b', { class: over ? 'neg' : '' }, money(t.spent)), ` de ${money(t.budget)} · disponible `, h('b', { class: t.available < 0 ? 'neg' : '' }, money(t.available))) : h('div', { class: 'small' }, `${spentWord} ${money(t.spent)}`)),
         t.budget ? bar(t.pct, over) : null,
-        h('div', { class: 'tw' }, h('table', { class: 't budt' }, h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, 'Pagado'), h('th', { class: 'n' }, 'Disponible'), h('th', {}, ''))),
-          h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: 5, class: 'empty2' }, 'Sin presupuesto ni pagos esta semana.'))))));
+        h('div', { class: 'tw' }, h('table', { class: 't budt' }, h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', { class: 'n' }, 'Presupuesto'), h('th', { class: 'n' }, spentWord), h('th', { class: 'n' }, 'Disponible'), h('th', {}, ''))),
+          h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: 5, class: 'empty2' }, compras ? 'Sin presupuesto ni compras esta semana.' : 'Sin presupuesto ni pagos esta semana.'))))));
     };
     const catSel = (val, attrs) => sel([['', '— Elegir concepto —'], ...BUD_CATS], val || '', attrs);
     /* fixing a mistake: move a paid factura to another concept or another sucursal/planta (or drag it onto a concept row) */
@@ -1149,7 +1150,12 @@
     };
     const budItem = (it, st, row) => {
       if (it.kind === 'nomina') return h('li', { class: 'bi' }, h('div', { class: 'bil' }, h('a', { href: '/nomina' }, it.number), ` · ${fdm(it.date)} · ${it.partner} · ${it.doc} `, h('b', {}, money(it.amount)), h('span', { class: 'muted small' }, ' (de la lista de raya cargada en Nómina)')));
+      const PAYLBL = { pagado: 'pagada', parcial: 'pago parcial', pendiente: 'por pagar', vencido: 'vencida', borrador: 'borrador' };
       const li = h('li', { class: 'bi', draggable: canEdit() && !!it.partnerId ? 'true' : 'false' },
+        it.kind === 'factura' ? h('div', { class: 'bil' }, h('a', { href: '#/doc/' + it.docId }, `${it.partner} · ${it.number}`), ` · ${fdm(it.date)} `, h('b', {}, money(it.amount)), ' ',
+          h('span', { class: 'chip ' + ({ pagado: 'ok', vencido: 'bad', parcial: 'warn', pendiente: 'warn' }[it.pay] || '') }, it.credit ? 'nota de crédito' : PAYLBL[it.pay] || it.pay || ''),
+          it.due && it.pay !== 'pagado' && !it.credit ? h('span', { class: 'muted small' }, ` vence ${fdm(it.due)}`) : null,
+          it.catOwn ? h('span', { class: 'muted small' }, ' (concepto puesto en la factura)') : null) :
         h('div', { class: 'bil' }, h('a', { href: '#/pago/' + it.id }, it.number), ` · ${fdm(it.date)} · `, it.docId ? h('a', { href: '#/doc/' + it.docId }, `${it.partner}${it.doc ? ' · ' + it.doc : ''}`) : `${it.partner} · ${it.doc}`, ' ', h('b', {}, money(it.amount)),
           it.catOwn ? h('span', { class: 'muted small' }, ' (concepto puesto en la factura)') : null),
         canEdit() ? h('div', { class: 'bia' },
@@ -1222,20 +1228,25 @@
         h('tfoot', {}, h('tr', {}, h('td', {}, h('b', {}, 'Total')), h('td', {}), h('td', { class: 'n' }, h('b', {}, money(F.totals.budget))), h('td', { class: 'n' }, h('b', {}, money(F.totals.spent))), h('td', { class: 'n' + (F.totals.available < 0 ? ' neg' : '') }, h('b', {}, money(F.totals.available))), h('td', {}))))) : null);
     const T = r.totals;
     return h('div', { class: 'stack' },
-      phead('Presupuesto semanal', 'Tope de gasto por sucursal. Cada pago a proveedor cuenta en la sucursal de la planta de la factura y en el concepto del proveedor; la nómina llega sola de la lista de raya cargada en Nómina (neto y vales, en la semana en que se paga); IMSS y otros se capturan a mano. Una factura solo aparece aquí cuando ya está pagada, en la semana de la fecha del pago. Para corregir: abre un concepto y cambia el concepto o la planta de cada factura, o arrástrala a otro concepto u otra sucursal.', tools),
+      phead('Presupuesto semanal', compras ? 'Tope de gasto por sucursal. Cada factura de proveedor cuenta en la semana de su fecha, aunque se pague después (compras a crédito incluidas), en la sucursal de su planta y en el concepto del proveedor. La nómina llega sola de la lista de raya cargada en Nómina; IMSS y otros se capturan a mano. Usa "Pagos de la semana" para ver el dinero que salió. Para corregir: abre un concepto y cambia el concepto o la planta de cada factura, o arrástrala a otro concepto u otra sucursal.' : 'Vista por pagos: cada pago a proveedor cuenta en la semana en que se pagó, sea de la factura que sea. La nómina y los gastos a mano cuentan igual. Para ver lo comprado en la semana, usa "Compras de la semana".', tools),
       h('div', { class: 'filters' },
-        h('button', { class: 'btn sm', type: 'button', onclick: () => go('presupuesto', { week: wkAdd(wk, -7) }) }, '← Semana anterior'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => goWk(wkAdd(wk, -7)) }, '← Semana anterior'),
         h('b', { class: 'wklabel' }, `Semana del ${fdm(wk)} al ${fdm(r.end)} ${r.end.slice(0, 4)}`),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => go('presupuesto', { week: wkAdd(wk, 7) }) }, 'Semana siguiente →'),
-        inp({ type: 'date', value: wk, 'aria-label': 'Ir a la semana', onchange: e => go('presupuesto', { week: e.target.value }) })),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => goWk(wkAdd(wk, 7)) }, 'Semana siguiente →'),
+        inp({ type: 'date', value: wk, 'aria-label': 'Ir a la semana', onchange: e => goWk(e.target.value) }),
+        h('div', { class: 'seg', role: 'group', 'aria-label': 'Cómo contar el gasto' },
+          h('button', { class: 'btn sm' + (compras ? ' primary' : ''), type: 'button', 'aria-pressed': String(compras), onclick: () => go('presupuesto', { week: wk }) }, 'Compras de la semana'),
+          h('button', { class: 'btn sm' + (!compras ? ' primary' : ''), type: 'button', 'aria-pressed': String(!compras), onclick: () => go('presupuesto', { week: wk, base: 'pagos' }) }, 'Pagos de la semana'))),
       r.budgetFrom !== wk ? h('div', { class: 'muted small' }, r.budgetFrom ? `Esta semana usa el presupuesto de la semana del ${fdm(r.budgetFrom)}. Si lo editas, el cambio aplica desde esta semana.` : 'Presupuesto base (la hoja de Vero). Si lo editas, el cambio aplica desde esta semana.') : null,
       h('div', { class: 'kpis' },
         h('div', { class: 'kpi' }, h('span', {}, 'Presupuesto de la semana'), h('b', {}, money(T.budget))),
-        h('div', { class: 'kpi' }, h('span', {}, 'Pagado'), h('b', { class: T.spent > T.budget ? 'neg' : '' }, money(T.spent)), h('small', {}, T.budget ? Math.round(T.spent / T.budget * 100) + '% del presupuesto' : '')),
+        h('div', { class: 'kpi' }, h('span', {}, compras ? 'Gastado (compras de la semana)' : 'Pagado en la semana'), h('b', { class: T.spent > T.budget ? 'neg' : '' }, money(T.spent)), h('small', {}, T.budget ? Math.round(T.spent / T.budget * 100) + '% del presupuesto' : '')),
+        compras ? h('div', { class: 'kpi' }, h('span', {}, 'De esas compras, por pagar'), h('b', {}, money(T.owed)), h('small', {}, 'a crédito o pendientes')) : null,
+        h('div', { class: 'kpi' }, h('span', {}, compras ? 'Pagado en la semana' : 'Comprado en la semana'), h('b', {}, money(compras ? T.paid : T.bought)), h('small', {}, compras ? 'pagos hechos esta semana (de cualquier semana)' : 'facturas con fecha de esta semana')),
         h('div', { class: 'kpi' }, h('span', {}, 'Disponible'), h('b', { class: T.available < 0 ? 'neg' : '' }, money(T.available)))),
       r.uncategorized.length ? h('section', { class: 'panel' }, h('h2', {}, `Proveedores sin concepto (${r.uncategorized.length})`),
-        h('p', { class: 'muted small' }, 'Sus pagos aparecen como "Sin categoría". Elige el concepto una vez y queda guardado en el proveedor.'),
-        h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Proveedor'), h('th', { class: 'n' }, 'Pagado'), h('th', {}, 'Concepto'))),
+        h('p', { class: 'muted small' }, `Sus ${compras ? 'facturas' : 'pagos'} aparecen como "Sin categoría". Elige el concepto una vez y queda guardado en el proveedor.`),
+        h('div', { class: 'tw' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Proveedor'), h('th', { class: 'n' }, spentWord), h('th', {}, 'Concepto'))),
           h('tbody', {}, r.uncategorized.map(u => h('tr', {}, h('td', {}, u.name), h('td', { class: 'n' }, money(u.paid)),
             h('td', {}, canEdit() ? catSel(u.guess || '', { onchange: async e => { if (!e.target.value) return; if (await act(() => put(`/api/acc/partners/${u.partnerId}/budget-cat`, { cat: e.target.value }), 'Guardado.')) render(); } }) : '', u.guess ? h('span', { class: 'muted small' }, ' sugerido') : null))))))) : null,
       foodPanel,

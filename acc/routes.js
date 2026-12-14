@@ -162,7 +162,7 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
   app.get('/api/acc/corrections', R(req => (books.db.corrections || []).filter(c => !req.query.doc || c.docId === req.query.doc).slice(-Math.min(3000, parseInt(req.query.limit, 10) || 1000)).reverse()));
   /* Weekly budget per site (presupuesto por sucursal) */
   const BUD = require('./budget');
-  app.get('/api/acc/budget', R(req => BUD.report(books, /^\d{4}-\d{2}-\d{2}$/.test(req.query.week || '') ? req.query.week : new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10))));
+  app.get('/api/acc/budget', R(req => BUD.report(books, /^\d{4}-\d{2}-\d{2}$/.test(req.query.week || '') ? req.query.week : new Date(Date.now() - 7 * 3600e3).toISOString().slice(0, 10), req.query.base)));
   app.put('/api/acc/budget', W(req => { const b = req.body || {}; if (!/^\d{4}-\d{2}-\d{2}$/.test(b.week || '')) throw httpErr(400, 'Falta la semana.'); books.undoable(`Presupuesto de la semana del ${BUD.mondayOf(b.week)}`, who(req), () => BUD.setBudget(books, BUD.mondayOf(b.week), b.amounts, who(req))); return BUD.report(books, b.week); }));
   app.post('/api/acc/budget/spend', W(req => { const e = books.undoable(e => `Gasto a mano ${BUD.CAT_LABEL[e.cat]} ${e.amount.toFixed(2)}`, who(req), () => BUD.addSpend(books, req.body || {}, who(req))); return BUD.report(books, e.date); }));
   app.delete('/api/acc/budget/spend/:id', W(req => { books.undoable('Borrar gasto a mano', who(req), () => BUD.removeSpend(books, req.params.id, who(req))); return { ok: true }; }));
