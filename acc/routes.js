@@ -474,6 +474,33 @@ module.exports = function accRoutes(app, { DATA_DIR, users, ownerName, rfc, port
       books.save(); res.json(out);
     } catch (x) { next(x); }
   }));
+  /* Vales de despensa → Toka layout + Si Vale plantilla. One drop for every file; each is recognised by its columns. */
+  const VAL = require('./vales')(books, PAY);
+  const valesUp = multer({ storage: multer.memoryStorage(), limits: { files: 10, fileSize: 25 * 1024 * 1024 } }).array('files', 10);
+  app.post('/api/nomina/vales/archivos', (req, res, next) => valesUp(req, res, async e => {
+    if (e) return res.status(400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? 'Un archivo pesa más de 25 MB.' : 'No se pudieron recibir los archivos.' });
+    if (!req.files || !req.files.length) return res.status(400).json({ error: 'Elige los archivos.' });
+    const ExcelJS = require('exceljs'), out = []; let periodId = null;
+    for (const f of req.files) {
+      try {
+        if (!/\.xlsx$/i.test(f.originalname)) throw Object.assign(new Error('Debe ser Excel .xlsx (si es .xls, ábrelo y guárdalo como .xlsx).'), { status: 400 });
+        const wb = new ExcelJS.Workbook();
+        try { await wb.xlsx.load(f.buffer); } catch (x) { throw Object.assign(new Error('No es un Excel .xlsx válido.'), { status: 400 }); }
+        const det = VAL.detect(wb);
+        if (!det.kind) throw Object.assign(new Error('No reconocí este archivo (espero la lista de raya, el reporte de tarjetas Toka, la base de tarjetahabientes Si Vale, la plantilla de saldos o el layout de dispersión).'), { status: 400 });
+        if (det.kind === 'raya') {
+          const r = PAY.load(det.rows, f.originalname, f.buffer, who(req)); periodId = r.period.id;
+          out.push({ file: f.originalname, kind: 'raya', ok: true, text: `Lista de raya ${r.period.kind || ''} ${r.period.periodNo || ''} (${r.period.from} a ${r.period.to}) ${r.replaced ? 'reemplazada' : 'cargada'}.` });
+        } else out.push({ file: f.originalname, kind: det.kind, ok: true, text: await VAL.saveFile(det, f.originalname, f.buffer, who(req)) });
+      } catch (x) { if (!x.status || x.status >= 500) console.error('vales upload', x); out.push({ file: f.originalname, ok: false, text: x.status && x.status < 500 ? x.message : 'No se pudo leer.' }); }
+    }
+    books.save();
+    res.json({ files: out, periodId });
+  }));
+  app.get('/api/nomina/:id/vales', NR(req => VAL.build(req.params.id)));
+  const sendWb = async (res, wb, name) => { res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.set('Content-Disposition', `attachment; filename="${name}"`); await wb.xlsx.write(res); res.end(); };
+  app.get('/api/nomina/:id/vales/toka.xlsx', async (req, res, next) => { try { const { wb, B } = VAL.tokaXlsx(req.params.id); await sendWb(res, wb, `Layoutdispersion_${B.period.from}_al_${B.period.to}.xlsx`); } catch (e) { next(e); } });
+  app.get('/api/nomina/:id/vales/sivale.xlsx', async (req, res, next) => { try { const { wb, B } = await VAL.sivaleXlsx(req.params.id); await sendWb(res, wb, `plantilla_saldos_${B.period.from}_al_${B.period.to}.xlsx`); } catch (e) { next(e); } });
   app.delete('/api/nomina/:id', NW(req => { PAY.remove(req.params.id, who(req)); return { ok: true }; }));
   app.post('/api/nomina/:id/pago', NW(req => PAY.pay(req.params.id, req.body || {}, who(req))));
   app.delete('/api/nomina/:id/pago', NW(req => PAY.unpay(req.params.id, who(req))));

@@ -44,3 +44,6 @@
 .emps summary{cursor:pointer;font-weight:600;padding:6px 0}
 .emps .search{width:100%;max-width:380px;font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;margin:6px 0 8px}
 .toast.bad{background:var(--bad);color:#fff}
+.vres{margin:10px 0 0;padding-left:18px}.vres li.ok{color:var(--ok,#1a7f37)}.vres li.bad{color:var(--bad,#b42318)}
+.vales{margin:18px 0}.vales .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.tot .bad b{color:var(--bad,#b42318)}
+.vales .acts a.btn{text-decoration:none}

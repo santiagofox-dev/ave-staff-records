@@ -235,7 +235,8 @@ module.exports = function payroll(books) {
       payDate: (prev && prev.payDate) || meta.fileDate || addDays(meta.to, 4), paid: prev ? prev.paid || null : null,
       company: meta.company, fileName: String(fileName || '').slice(0, 200), by: user, at: new Date().toISOString(),
       outsideNames: S.outsideNames, totals: S.totals, depts: S.depts, checks: S.checks,
-      employees: P.employees.map(e => ({ code: e.code, name: e.name, dept: e.dept, perc: e.perc, fuera: e.fuera, ded: e.ded, neto: e.neto, obl: e.obl, cost: e.cost })),
+      // vales: the despensa column (paid on cards, Toka / Si Vale) — what goes into the dispersión layouts
+      employees: (cDesp => P.employees.map(e => ({ code: e.code, name: e.name, dept: e.dept, perc: e.perc, fuera: e.fuera, vales: cDesp >= 0 ? r2(e.c[cDesp] || 0) : 0, ded: e.ded, neto: e.neto, obl: e.obl, cost: e.cost })))(P.cols.PERC.find(k => /despensa|vales/.test(norm(P.header[k]))) ?? -1),
       concepts: [...P.cols.PERC, ...P.cols.DED, ...P.cols.OBL].map(k => ({ name: P.header[k], group: P.cols.PERC.includes(k) ? 'P' : P.cols.DED.includes(k) ? 'D' : 'O', total: r2(P.employees.reduce((a, e) => a + (e.c[k] || 0), 0)) })).filter(c => c.total),
     };
     for (const d of per.depts) if (!Object.prototype.hasOwnProperty.call(st.map, d.name)) { const p = plantFor(d.name); if (p) st.map[d.name] = p; }

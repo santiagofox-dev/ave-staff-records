@@ -50,6 +50,62 @@
     } catch (e) { $('#status').textContent = ''; toast(e.message, true); go.disabled = false; }
   });
 
+  /* ---------- vales de despensa: one drop for every file ---------- */
+  const vFiles = $('#vFiles'), vGo = $('#vGo'), vDrop = $('#vDrop');
+  const vPick = list => {
+    if (!list || !list.length) return;
+    const dt = new DataTransfer(); for (const f of list) dt.items.add(f); vFiles.files = dt.files;
+    $('#vTxt').innerHTML = ''; $('#vTxt').append(h('b', {}, `${list.length} archivo${list.length > 1 ? 's' : ''}`), h('br'), h('span', { class: 'muted' }, [...list].map(f => f.name).join(' · ')));
+    vDrop.classList.add('ok'); vGo.disabled = false;
+  };
+  vFiles.addEventListener('change', () => vPick(vFiles.files));
+  vDrop.addEventListener('dragover', e => { e.preventDefault(); vDrop.classList.add('over'); });
+  vDrop.addEventListener('dragleave', () => vDrop.classList.remove('over'));
+  vDrop.addEventListener('drop', e => { e.preventDefault(); vDrop.classList.remove('over'); vPick(e.dataTransfer.files); });
+  vGo.addEventListener('click', async () => {
+    if (!vFiles.files.length) return;
+    vGo.disabled = true; $('#vStatus').textContent = 'Leyendo archivos…';
+    const fdta = new FormData(); for (const f of vFiles.files) fdta.append('files', f, f.name);
+    try {
+      const r = await api('POST', '/api/nomina/vales/archivos', fdta, true);
+      $('#vRes').replaceChildren(...r.files.map(x => h('li', { class: x.ok ? 'ok' : 'bad' }, h('b', {}, x.file), ': ', x.text)));
+      $('#vStatus').textContent = ''; vFiles.value = ''; vDrop.classList.remove('ok');
+      $('#vTxt').innerHTML = '<b>Arrastra aquí los archivos</b><br><span class="muted">Excel .xlsx · puedes elegir varios a la vez</span>';
+      if (r.periodId) openId = r.periodId;
+      await load(); if (openId) await detail(openId); const v = $('#vales'); if (v) v.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { $('#vStatus').textContent = ''; toast(e.message, true); vGo.disabled = false; }
+  });
+  const when = s => s ? new Date(s).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '';
+  async function valesBox(id) {
+    const box = h('section', { class: 'vales', id: 'vales' }, h('h3', {}, 'Vales de despensa'), h('div', { class: 'muted small' }, 'Calculando…'));
+    api('GET', `/api/nomina/${encodeURIComponent(id)}/vales`).then(v => {
+      const L = v.lists;
+      $('#valesLists').textContent = [L.toka ? `Toka: ${L.toka.cards} tarjetas (${when(L.toka.at)})` : 'Falta el reporte de tarjetas Toka', L.sivale ? `Si Vale: ${L.sivale.cards} tarjetas (${when(L.sivale.at)})` : 'Falta la base Si Vale', L.plantilla ? 'plantilla Si Vale guardada' : 'sin plantilla Si Vale (se arma igual)'].join(' · ');
+      const enc = encodeURIComponent(id);
+      const noteRows = [...v.toka.rows, ...v.sivale.rows].filter(r => r.note);
+      box.replaceChildren(...[h('h3', {}, 'Vales de despensa'),
+        v.oldFile ? h('div', { class: 'warnmsg' }, 'Esta semana se cargó antes de que existiera esta función: vuelve a subir su lista de raya para tomar el Bono de Despensa exacto.') : null,
+        !L.toka || !L.sivale ? h('div', { class: 'warnmsg' }, `Sube ${[!L.toka ? 'el reporte de tarjetas Toka' : null, !L.sivale ? 'la base de tarjetahabientes Si Vale' : null].filter(Boolean).join(' y ')} arriba, en "Vales de despensa".`) : null,
+        h('div', { class: 'tot' },
+          h('div', {}, h('b', {}, v.people), h('span', {}, 'Con despensa')),
+          h('div', {}, h('b', {}, money(v.toka.total)), h('span', {}, `Toka · ${v.toka.rows.length} personas`)),
+          h('div', {}, h('b', {}, money(v.sivale.total)), h('span', {}, `Si Vale · ${v.sivale.rows.length} personas`)),
+          h('div', { class: v.none.length ? 'bad' : '' }, h('b', {}, v.none.length), h('span', {}, 'Sin tarjeta'))),
+        h('div', { class: 'acts' },
+          h('a', { class: 'btn sm primary', href: `/api/nomina/${enc}/vales/toka.xlsx` }, 'Descargar layout Toka (Layoutdispersión)'),
+          h('a', { class: 'btn sm primary', href: `/api/nomina/${enc}/vales/sivale.xlsx` }, 'Descargar plantilla Si Vale')),
+        v.none.length ? h('div', { class: 'warnmsg' }, h('b', {}, 'No van en ningún archivo (no tienen tarjeta): '), v.none.map(r => `${r.code} ${r.name} (${r.dept}) ${money(r.monto)}`).join('; '), '. Pide su tarjeta o págales la despensa de otra forma.') : null,
+        v.warnings.map(w => h('div', { class: 'warnmsg' }, w)),
+        noteRows.length ? h('div', { class: 'small muted' }, h('b', {}, 'Para revisar: '), noteRows.map(r => `${r.code} ${r.name}: ${r.note}`).join('; '), '.') : null,
+        h('details', { class: 'emps' }, h('summary', {}, `Ver quién va en cada archivo (${v.toka.rows.length + v.sivale.rows.length})`),
+          h('div', { class: 'scroll' }, h('table', { class: 'nt' },
+            h('thead', {}, h('tr', {}, ['Código', 'Empleado', 'Departamento', 'Tarjeta', 'Número / IUT'].map(x => h('th', {}, x)), h('th', { class: 'n' }, 'Monto'))),
+            h('tbody', {}, [...v.toka.rows.map(r => ['Toka', r.nomina, r]), ...v.sivale.rows.map(r => ['Si Vale', r.iut, r])].map(([k, n, r]) =>
+              h('tr', {}, h('td', { class: 'mono' }, r.code), h('td', {}, r.name), h('td', {}, r.dept), h('td', {}, k), h('td', { class: 'mono' }, n), h('td', { class: 'n' }, money(r.monto))))))))].flat().filter(Boolean));
+    }).catch(e => box.replaceChildren(h('h3', {}, 'Vales de despensa'), h('div', { class: 'warnmsg' }, e.message)));
+    return box;
+  }
+
   /* ---------- overview ---------- */
   async function load() {
     try { META = await api('GET', '/api/nomina'); } catch (e) { $('#periods').textContent = e.message; return; }
@@ -142,6 +198,7 @@
       h('div', { class: 'sync' },
         h('div', {}, h('b', {}, 'Contabilidad: '), p.entryId ? [p.entryState === 'posted' ? `póliza ${p.entryNumber || ''} publicada` : 'póliza en borrador' + (p.entryNote ? ` (${p.entryNote})` : ''), ' · ', h('a', { href: `/contabilidad#/poliza/${p.entryId}` }, 'Ver póliza')] : 'sin póliza', ' · el costo por planta sale en ', h('a', { href: '/contabilidad#/plantas' }, 'Gasto por planta'), ' y el neto en ', h('a', { href: `/contabilidad#/presupuesto?week=${p.paid ? p.paid.date : p.payDate}` }, 'Presupuesto semanal'), '.'),
         payBox),
+      await valesBox(id),
       h('h3', {}, 'Por planta'),
       h('div', { class: 'scroll' }, h('table', { class: 'nt' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Departamento (CONTPAQi)'), h('th', {}, 'Planta en Contabilidad'), ['Empleados', 'Percepciones', t.fuera ? 'Fuera del neto' : null, 'Neto', 'Cuotas patronales', 'Costo empresa'].filter(Boolean).map(x => h('th', { class: 'n' }, x)))),
