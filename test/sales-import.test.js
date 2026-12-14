@@ -56,3 +56,13 @@ test('importa efectivo a caja y vauchers al banco, sin duplicar', () => {
   const again = SI.apply(books, days, o, 'prueba');
   assert.strictEqual(again.created, 0); assert.strictEqual(again.skipped, 7);
 });
+
+test('una venta capturada a mano el mismo día y por el mismo monto no se vuelve a registrar', () => {
+  const books = new Books(fs.mkdtempSync(path.join(os.tmpdir(), 'si-')));
+  books.recordCashSale({ operation: 'Monclova', date: '2026-08-31', total: 23159.5, method: '01', tax: 'IVA16' }, 'u');
+  const days = SI.parse([{ name: 's', rows: NEW }]);
+  const p = SI.plan(books, days, { operation: 'Monclova', from: '2026-01-01', to: '2026-12-31' });
+  assert.strictEqual(p.existing, 1); assert.strictEqual(p.newCount, 6);
+  assert.ok(p.items.find(x => x.date === '2026-08-31' && x.kind === 'efectivo').exists);
+  assert.ok(!p.items.find(x => x.date === '2026-08-31' && x.kind === 'tarjeta').exists);
+});

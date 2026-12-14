@@ -68,7 +68,13 @@ function parse(sheets) {
 const keyOf = (operation, date, kind) => `${norm(operation)}|${date}|${kind}`;
 function imported(books) {
   const s = new Set();
-  for (const d of books.db.docs) if (d.cashSale && d.cashSale.importKey && d.state !== 'cancelled' && !d.erased) s.add(d.cashSale.importKey);
+  for (const d of books.db.docs) {
+    if (!d.cashSale || d.state === 'cancelled' || d.erased || d.state === 'erased') continue;
+    if (d.cashSale.importKey) { s.add(d.cashSale.importKey); continue; }
+    // a sale typed in by hand for the same operation, day, way of paying and amount is that day's sale already
+    const kind = ['04', '28'].includes(d.cashSale.method) ? 'tarjeta' : 'efectivo';
+    s.add(`${keyOf(d.cashSale.operation || '', d.date, kind)}|${r2(d.total)}`);
+  }
   return s;
 }
 
@@ -79,7 +85,7 @@ function plan(books, days, { operation, from, to }) {
     if ((from && d.date < from) || (to && d.date > to)) continue;
     for (const [kind, amount] of [['efectivo', d.cash], ['tarjeta', d.card]]) {
       if (!(amount > 0)) continue;
-      out.push({ date: d.date, kind, amount: r2(amount), exists: have.has(keyOf(operation, d.date, kind)) });
+      out.push({ date: d.date, kind, amount: r2(amount), exists: have.has(keyOf(operation, d.date, kind)) || have.has(`${keyOf(operation, d.date, kind)}|${r2(amount)}`) });
     }
   }
   const sum = (k, f) => r2(out.filter(x => x.kind === k && f(x)).reduce((a, x) => a + x.amount, 0));
