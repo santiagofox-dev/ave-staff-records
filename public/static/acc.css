@@ -261,3 +261,25 @@ tr.drop td{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-sh
 .small.bad,div.bad{color:var(--bad);font-weight:600}
 .seg{display:inline-flex;gap:0;margin-left:auto}.seg .btn{border-radius:0}.seg .btn:first-child{border-radius:8px 0 0 8px}.seg .btn:last-child{border-radius:0 8px 8px 0}
 .bil .chip{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--line,#eee)}.bil .chip.ok{background:#e3f4e8;color:#1a7f37}.bil .chip.warn{background:#fff4d6;color:#8a5a00}.bil .chip.bad{background:#fde6e4;color:#b42318}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(110px,.9fr);gap:6px}
+.calh{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:0 4px}
+.calday{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:86px;padding:8px 8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left;font:inherit;cursor:pointer;overflow:hidden}
+.calday:hover{border-color:var(--fg)}
+.calday.out{opacity:.45}
+.calday.today .cd{background:var(--fg);color:var(--bg);border-radius:999px;padding:0 7px}
+.calday.sel{outline:2px solid var(--accent,#e2591f);outline-offset:-1px}
+.calday .cd{font-weight:700;font-size:13px}
+.calday .ci,.pos{color:#1a7f37}
+.calday .cs,.callist .neg{color:#b42318}
+.calday .ci,.calday .cs{font-size:13px;font-variant-numeric:tabular-nums;font-weight:600}
+.calday i{position:absolute;left:0;height:3px}
+.calday .bi-in{bottom:6px;background:#1a7f37}
+.calday .bi-out{bottom:2px;background:#b42318}
+.calweek{display:flex;flex-direction:column;gap:3px;justify-content:center;padding:8px 10px;border-radius:10px;background:var(--bg2,#f4f4f2);color:inherit;text-decoration:none;min-height:86px}
+.calweek.over{background:#fde6e4}
+.calweek b{font-size:16px;font-variant-numeric:tabular-nums}
+.callegend{margin-top:10px}
+.calcols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.callist{list-style:none;margin:6px 0 0;padding:0}
+.callist li{padding:6px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+@media (max-width:760px){.calgrid{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.calh-w{display:none}.calday .ci,.calday .cs{word-break:keep-all;white-space:nowrap;font-size:10px!important;letter-spacing:-.02em}.calweek{grid-column:1/-1;min-height:0;flex-direction:row;align-items:center;flex-wrap:wrap}.calday{min-height:64px;padding:5px}.calday .ci,.calday .cs{font-size:11px}.calcols{grid-template-columns:1fr}}

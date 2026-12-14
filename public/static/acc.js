@@ -1257,6 +1257,69 @@
             h('td', {}, canEdit() ? h('button', { class: 'btn sm quiet', type: 'button', onclick: async () => { if (await confirmDlg('¿Borrar este gasto?', `${e.label} ${money(e.amount)}`, 'Borrar', true)) { if (await act(() => api('DELETE', '/api/acc/budget/spend/' + e.id), 'Gasto borrado.')) render(); } } }, 'Borrar') : null)))))) : h('p', { class: 'muted small' }, 'Nada capturado. Usa "Agregar gasto" para nómina, IMSS, aguinaldo y otros pagos que no son facturas.')));
   });
 
+  /* ---------- calendario: ingresos y gastos por día ---------- */
+  const calState = { day: null };
+  route(/^calendario$/, async (m, q) => {
+    const r = await get('/api/acc/calendar?' + qs({ month: q.month || today().slice(0, 7), base: q.base || '', site: q.site || '' }));
+    const compras = r.basis === 'compras';
+    const nav = o => go('calendario', { month: r.month, ...(q.base ? { base: q.base } : {}), ...(q.site ? { site: q.site } : {}), ...o });
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const monthAdd = n => { const [y, mo] = r.month.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+    const short = n => { const a = Math.abs(n); const t = a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + ' M' : a >= 1e3 ? Math.round(a / 1e3) + ' mil' : Math.round(a).toString(); return '$' + t; };
+    const all = r.weeks.flatMap(w => w.days);
+    if (!calState.day || !all.some(d => d.date === calState.day && d.inMonth)) calState.day = (all.find(d => d.date === today() && d.inMonth) || all.find(d => d.inMonth && (d.income || d.spend)) || all.find(d => d.inMonth)).date;
+    const maxSpend = Math.max(1, ...all.map(d => d.spend)), maxInc = Math.max(1, ...all.map(d => d.income));
+    const sel1 = all.find(d => d.date === calState.day);
+    const cell = d => {
+      const c = h('button', { type: 'button', class: 'calday' + (d.inMonth ? '' : ' out') + (d.date === today() ? ' today' : '') + (d.date === calState.day ? ' sel' : ''), 'aria-label': `${fdm(d.date)}: ingresos ${money(d.income)}, gastos ${money(d.spend)}`, onclick: () => { calState.day = d.date; render(); } },
+        h('span', { class: 'cd' }, +d.date.slice(8)),
+        d.income ? h('span', { class: 'ci' }, '+' + short(d.income)) : null,
+        d.spend ? h('span', { class: 'cs' }, '−' + short(d.spend)) : null);
+      if (d.income) { const b = h('i', { class: 'bi-in' }); b.style.width = Math.max(4, Math.round(d.income / maxInc * 100)) + '%'; c.append(b); }
+      if (d.spend) { const b = h('i', { class: 'bi-out' }); b.style.width = Math.max(4, Math.round(d.spend / maxSpend * 100)) + '%'; c.append(b); }
+      return c;
+    };
+    const weekCell = w => {
+      const over = w.budget && w.spend > w.budget;
+      const bar = h('div', { class: 'pbar' + (over ? ' over' : '') }, h('i', {})); bar.firstChild.style.width = Math.min(100, w.pct || 0) + '%';
+      return h('a', { class: 'calweek' + (over ? ' over' : ''), href: '#/presupuesto?' + qs({ week: w.monday, ...(q.base ? { base: q.base } : {}) }), title: 'Abrir el presupuesto de esa semana' },
+        h('span', { class: 'small muted' }, 'Semana'),
+        h('b', { class: over ? 'neg' : '' }, short(w.spend)), h('span', { class: 'small muted' }, w.budget ? `de ${short(w.budget)}` : 'sin presupuesto'),
+        w.budget ? bar : null, w.budget ? h('span', { class: 'small' + (over ? ' neg' : ' muted') }, `${w.pct}%`) : null);
+    };
+    const itemLine = it => h('li', {},
+      h('span', { class: it.dir === 'income' ? 'pos' : 'neg' }, (it.dir === 'income' ? '+' : '−') + money(it.amount)), ' ',
+      it.docId ? h('a', { href: '#/doc/' + it.docId }, it.who || it.ref) : it.payId ? h('a', { href: '#/pago/' + it.payId }, it.who || it.ref) : it.kind === 'nomina' ? h('a', { href: '/nomina' }, it.who) : it.who,
+      h('span', { class: 'muted small' }, ` · ${[it.ref, it.cat, it.plant].filter(Boolean).join(' · ')}`),
+      it.pay && it.kind === 'factura' ? h('span', { class: 'muted small' }, ` · ${{ pagado: it.dir === 'income' ? 'cobrada' : 'pagada', pendiente: it.dir === 'income' ? 'por cobrar' : 'por pagar', vencido: 'vencida', parcial: 'parcial', borrador: 'borrador' }[it.pay] || it.pay}`) : null);
+    const inc = sel1 ? sel1.items.filter(i => i.dir === 'income') : [], out = sel1 ? sel1.items.filter(i => i.dir === 'spend') : [];
+    const T = r.totals;
+    return h('div', { class: 'stack' },
+      phead('Calendario de ingresos y gastos', compras ? 'Cada día con lo vendido (facturas a clientes y ventas de mostrador) y lo gastado (facturas de proveedores, aunque se paguen después, nómina en su día de pago y gastos capturados a mano). A la derecha, el gasto de cada semana contra su presupuesto.' : 'Cada día con el dinero que entró (cobros) y el que salió (pagos a proveedores, nómina y gastos a mano). A la derecha, la semana contra su presupuesto.'),
+      h('div', { class: 'filters' },
+        h('button', { class: 'btn sm', type: 'button', onclick: () => nav({ month: monthAdd(-1) }) }, '← Mes anterior'),
+        h('b', { class: 'wklabel' }, `${MESES[+r.month.slice(5) - 1]} ${r.month.slice(0, 4)}`),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => nav({ month: monthAdd(1) }) }, 'Mes siguiente →'),
+        sel([['', 'Todas las sucursales'], ...r.siteList.map(x => [x.id, x.name]), ['admin', 'Administración']], r.site || '', { 'aria-label': 'Sucursal', onchange: e => nav({ site: e.target.value || undefined }) }),
+        h('div', { class: 'seg', role: 'group', 'aria-label': 'Qué contar' },
+          h('button', { class: 'btn sm' + (compras ? ' primary' : ''), type: 'button', 'aria-pressed': String(compras), onclick: () => go('calendario', { month: r.month, ...(q.site ? { site: q.site } : {}) }) }, 'Ventas y compras'),
+          h('button', { class: 'btn sm' + (!compras ? ' primary' : ''), type: 'button', 'aria-pressed': String(!compras), onclick: () => go('calendario', { month: r.month, base: 'pagos', ...(q.site ? { site: q.site } : {}) }) }, 'Cobros y pagos'))),
+      h('div', { class: 'kpis' },
+        h('div', { class: 'kpi' }, h('span', {}, compras ? 'Ventas del mes' : 'Cobrado en el mes'), h('b', { class: 'pos' }, money(T.income))),
+        h('div', { class: 'kpi' }, h('span', {}, compras ? 'Gastos del mes' : 'Pagado en el mes'), h('b', { class: 'neg' }, money(T.spend))),
+        h('div', { class: 'kpi' }, h('span', {}, 'Diferencia'), h('b', { class: T.net < 0 ? 'neg' : 'pos' }, money(T.net)))),
+      h('section', { class: 'panel cal' },
+        h('div', { class: 'calgrid' }, ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom', 'Presupuesto'].map((x, i) => h('div', { class: 'calh' + (i === 7 ? ' calh-w' : '') }, x)),
+          r.weeks.map(w => [...w.days.map(cell), weekCell(w)])),
+        h('div', { class: 'small muted callegend' }, h('span', { class: 'pos' }, '+ ingresos'), ' · ', h('span', { class: 'neg' }, '− gastos'), ' · toca un día para ver el detalle; toca la semana para abrir su presupuesto')),
+      sel1 ? h('section', { class: 'panel' },
+        h('h2', {}, `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][new Date(sel1.date + 'T12:00:00Z').getUTCDay()]} ${fdm(sel1.date)}`,
+          h('span', { class: 'muted small' }, ` · ingresos ${money(sel1.income)} · gastos ${money(sel1.spend)} · diferencia ${money(sel1.income - sel1.spend)}`)),
+        h('div', { class: 'calcols' },
+          h('div', {}, h('h3', {}, compras ? 'Ventas' : 'Cobros'), inc.length ? h('ul', { class: 'callist' }, inc.map(itemLine)) : h('div', { class: 'muted small' }, 'Nada este día.')),
+          h('div', {}, h('h3', {}, compras ? 'Gastos' : 'Pagos'), out.length ? h('ul', { class: 'callist' }, out.map(itemLine)) : h('div', { class: 'muted small' }, 'Nada este día.')))) : null);
+  });
+
   route(/^contactos$/, async () => {
     const rows = await get('/api/acc/partners?' + qs(cState));
     const search = inp({ class: 'search', type: 'search', placeholder: 'Buscar nombre o RFC', value: cState.q });

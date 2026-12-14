@@ -211,6 +211,70 @@ function report(books, weekIn, basisIn) {
     cats: CATS.map(([id, label]) => ({ id, label })), siteList: S.map(s => ({ id: s.id, name: s.name, plants: s.plants })) };
 }
 
+/** Month calendar: per day, what came in and what went out, plus each week's budget vs spent.
+    basis "compras": facturas by their date (sales to clients / purchases from suppliers, paid or not);
+    basis "pagos": money that moved that day (cobros / pagos). Nómina and manual entries count on their date.
+    site: only one sucursal (by the plant of each factura). */
+function calendar(books, monthIn, basisIn, siteIn) {
+  const { TYPES } = require('./core');
+  const month = /^\d{4}-\d{2}$/.test(monthIn || '') ? monthIn : ymd(new Date()).slice(0, 7);
+  const basis = basisIn === 'pagos' ? 'pagos' : 'compras';
+  const first = month + '-01', last = addDays(addDays(first, 32).slice(0, 7) + '-01', -1);
+  const from = mondayOf(first), to = addDays(mondayOf(last), 6);
+  const S = sites(books), siteOfPlant = {};
+  for (const s of S) for (const p of s.plants) siteOfPlant[p] = s.id;
+  const site = S.some(s => s.id === siteIn) || siteIn === 'admin' ? siteIn : '';
+  const days = {};
+  const day = d => days[d] = days[d] || { date: d, income: 0, spend: 0, items: [] };
+  const inSite = plant => !site || (plant ? siteOfPlant[plant] : '') === site;
+  const add = (date, dir, amount, it) => { if (date < from || date > to || !amount) return; const x = day(date); x[dir] = r2(x[dir] + amount); x.items.push({ dir, amount: r2(amount), ...it }); };
+  const partsOf = (d, amount) => d.splits && d.splits.length ? books.splitsOf(d).map(x => ({ plant: x.plant || '', amount: r2(amount * x.frac) })) : [{ plant: books.plantOf(d) || '', amount }];
+  const label = d => `${d.serie || ''}${d.folio || ''}` || d.number || '';
+  if (basis === 'compras') {
+    for (const d of books.db.docs) {
+      if ((d.state !== 'posted' && d.state !== 'draft') || d.erased || !TYPES[d.type] || d.date < from || d.date > to) continue;
+      const T = TYPES[d.type], p = books.partner(d.partnerId), dir = T.side === 'ar' ? 'income' : 'spend';
+      const st = d.state === 'draft' ? 'borrador' : books.payState ? books.payState(d) : '';
+      for (const part of partsOf(d, r2(T.sign * (d.totalMxn || 0)))) if (inSite(part.plant))
+        add(d.date, dir, part.amount, { kind: 'factura', docId: d.id, who: p ? p.name : '', ref: label(d), plant: part.plant, cat: dir === 'spend' ? CAT_LABEL[(d.budgetCat || (p && p.budgetCat)) || 'sin'] : 'Venta', pay: st, cash: !!d.cashSale });
+    }
+  } else {
+    for (const pay of books.db.payments) {
+      if (pay.state !== 'posted' || pay.date < from || pay.date > to) continue;
+      const p = books.partner(pay.partnerId), dir = pay.dir === 'in' ? 'income' : 'spend';
+      let rest = pay.amount;
+      for (const a of pay.allocations || []) {
+        const d = books.doc(a.docId); rest -= a.amount;
+        for (const part of d ? partsOf(d, a.amount) : [{ plant: '', amount: a.amount }]) if (inSite(part.plant))
+          add(pay.date, dir, part.amount, { kind: 'pago', payId: pay.id, docId: d ? d.id : null, who: p ? p.name : '', ref: `${pay.number || ''}${d ? ' · ' + label(d) : ''}`, plant: part.plant, cat: dir === 'spend' ? CAT_LABEL[((d && d.budgetCat) || (p && p.budgetCat)) || 'sin'] : 'Cobro' });
+      }
+      if (rest > 0.009 && !site) add(pay.date, dir, r2(rest), { kind: 'pago', payId: pay.id, who: p ? p.name : '', ref: `${pay.number || ''} · anticipo / sin factura`, plant: '', cat: dir === 'spend' ? 'Anticipo' : 'Anticipo de cliente' });
+    }
+  }
+  // nómina on its pay date, by the plant of each department
+  for (let w = from; w <= to; w = addDays(w, 7)) {
+    for (const it of books.payroll ? books.payroll.forBudgetWeek(w) : []) {
+      const sid = it.plant === '__admin' ? 'admin' : it.plant ? siteOfPlant[it.plant] : '';
+      if (site && sid !== site) continue;
+      add(it.date, 'spend', it.amount, { kind: 'nomina', periodId: it.periodId, who: it.dept, ref: `Nómina ${it.periodNo || ''}${it.paid ? '' : ' (programada)'}`.trim(), plant: it.plant === '__admin' ? 'Administración' : it.plant || '', cat: 'Nómina' });
+    }
+  }
+  for (const e of store(books).spend) if (!site || e.site === site) add(e.date, 'spend', e.amount, { kind: 'manual', id: e.id, who: e.note || CAT_LABEL[e.cat], ref: 'capturado a mano', plant: (S.find(s => s.id === e.site) || {}).name || e.site, cat: CAT_LABEL[e.cat] });
+  // weeks: budget (of the sucursal, or all) vs what the days add up to
+  const weeks = [];
+  for (let w = from; w <= to; w = addDays(w, 7)) {
+    const { amounts } = budgetFor(books, w);
+    const budget = r2(Object.entries(amounts).filter(([k]) => !site || k === site).reduce((a, [, cats]) => a + Object.values(cats || {}).reduce((x, y) => x + (Number(y) || 0), 0), 0));
+    const ds = Array.from({ length: 7 }, (_, i) => days[addDays(w, i)] || { date: addDays(w, i), income: 0, spend: 0, items: [] });
+    const spend = r2(ds.reduce((a, d) => a + d.spend, 0)), income = r2(ds.reduce((a, d) => a + d.income, 0));
+    weeks.push({ monday: w, days: ds.map(d => ({ ...d, items: d.items.sort((a, b) => b.amount - a.amount), inMonth: d.date.slice(0, 7) === month })), budget, spend, income, available: r2(budget - spend), pct: budget ? Math.round(spend / budget * 100) : null });
+  }
+  const inMonth = weeks.flatMap(w => w.days).filter(d => d.inMonth);
+  const totals = { income: r2(inMonth.reduce((a, d) => a + d.income, 0)), spend: r2(inMonth.reduce((a, d) => a + d.spend, 0)) };
+  totals.net = r2(totals.income - totals.spend);
+  return { month, basis, site, from, to, weeks, totals, siteList: S.map(s => ({ id: s.id, name: s.name })) };
+}
+
 /** What's left for one supplier's site/category this week (shown while registering a payment). */
 function availableFor(books, partnerId, date) {
   const p = books.partner(partnerId); if (!p) return null;
@@ -220,4 +284,4 @@ function availableFor(books, partnerId, date) {
   return { cat, catLabel: CAT_LABEL[cat], week: rep.week, sites: plantSites.map(id => { const s = rep.sites.find(x => x.id === id); const row = s && s.rows.find(r => r.cat === cat); return { id, name: s ? s.name : id, budget: row ? row.budget : 0, spent: row ? row.spent : 0, available: row ? row.available : 0 }; }) };
 }
 
-module.exports = { CATS, CAT_LABEL, DEFAULT_SITES, DEFAULT_BUDGET, guessCat, budgetFor, setBudget, addSpend, removeSpend, report, availableFor, mondayOf };
+module.exports = { CATS, CAT_LABEL, DEFAULT_SITES, DEFAULT_BUDGET, guessCat, budgetFor, setBudget, addSpend, removeSpend, report, availableFor, mondayOf, calendar };
