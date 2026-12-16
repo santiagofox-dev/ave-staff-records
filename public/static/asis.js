@@ -134,9 +134,28 @@
   $('#chkFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     const box = $('#chkMsg'); box.replaceChildren(h('div', { class: 'msg warn' }, 'Leyendo el Excel…'));
-    const fd = new FormData(); fd.append('planta', PLANT); fd.append('file', f);
+    const done = r => chkDone(box, r);
+    const send = force => { const fd = new FormData(); fd.append('planta', PLANT); if (force) fd.append('force', '1'); fd.append('file', f); return F('/api/asis/checador', { method: 'POST', body: fd }); };
     try {
-      const r = await api('/api/asis/checador', { method: 'POST', body: fd });
+      let res = await send(false), j = await res.json().catch(() => ({}));
+      if (res.status === 409 && j.mismatch) {
+        const plantName = (S && S.plant && S.plant.name) || 'esta planta';
+        box.replaceChildren(h('div', { class: 'msg bad' }, j.error, ' ',
+          j.otherId ? h('button', { class: 'btn', type: 'button', onclick: () => { PLANT = j.otherId; try { localStorage.setItem('asisPlant', PLANT); } catch (x) { /* private mode */ } location.reload(); } }, `Cambiar a ${j.other}`) : null, ' ',
+          h('button', { class: 'btn', type: 'button', onclick: async () => {
+            box.replaceChildren(h('div', { class: 'msg warn' }, 'Leyendo el Excel…'));
+            try { const r2 = await send(true), j2 = await r2.json().catch(() => ({})); if (!r2.ok) throw new Error(j2.error || `Error ${r2.status}`); await done(j2); } catch (err) { box.replaceChildren(h('div', { class: 'msg bad' }, err.message)); }
+          } }, `Sí es de ${plantName}: usar esta lista`)));
+        e.target.value = ''; return;
+      }
+      if (res.status === 401) { location.href = '/login'; return; }
+      if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+      await done(j);
+    } catch (err) { box.replaceChildren(h('div', { class: 'msg bad' }, err.message)); }
+    e.target.value = '';
+  });
+  async function chkDone(box, r) {
+    {
       const parts = [`Listo: ${r.people} personas, semana ${r.weeks.map(weekTxt).join(', ')}.`];
       if (r.merged.length) parts.push(`Combiné ${r.merged.map(m => `${m.ids.join(' y ')} (${m.name})`).join('; ')} como una sola persona.`);
       if (r.changes.added.length && r.changes.removed.length + r.changes.added.length < 30) parts.push(`Nuevos en la lista: ${r.changes.added.join(', ')}.`);
@@ -145,9 +164,8 @@
       box.replaceChildren(h('div', { class: 'msg' }, parts.join(' ')));
       await loadState();
       if (r.weeks.length) { $('#revWeek').value = r.main || r.weeks[r.weeks.length - 1]; revLabel(); }
-    } catch (err) { box.replaceChildren(h('div', { class: 'msg bad' }, err.message)); }
-    e.target.value = '';
-  });
+    }
+  }
 
   /* ---------- checador en sitio (Jabil Torres) ---------- */
   const ago = iso => { if (!iso) return 'nunca'; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };

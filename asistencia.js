@@ -124,6 +124,17 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       const { people } = await A.readChecador(tmp);
       const weeks = A.splitWeeks(people), at = new Date().toISOString();
       const mons = Object.keys(weeks).sort();
+      // a checador file of another plant would replace this plant's list (Vero, Dec 16 2026: Monclova's printed list
+      // came out with Chihuahua's names). Compare the file's people with each plant's list before saving anything.
+      const force = /^(1|true|si)$/i.test(String((req.body && req.body.force) || ''));
+      const share = (list, ro) => { const ids = new Set(), names = Object.values(ro.people || {}).map(p => p.name); for (const p of Object.values(ro.people || {})) for (const id of p.ids || [p.id]) ids.add(String(id));
+        if (!list.length || !names.length) return null; const hit = list.filter(p => (p.ids || [p.id]).some(id => ids.has(String(id))) && names.some(n => A.nameScore(n, p.name) >= 0.5)).length; return hit / list.length; };
+      const here = share(people, roster(pl));
+      if (!force && here != null && here < 0.3 && people.length >= 5) {
+        const best = Object.keys(A.PLANTS).filter(x => x !== pl && A.PLANTS[x].source !== 'local').map(x => ({ x, s: share(people, roster(x)) })).filter(y => y.s != null && y.s >= 0.5).sort((a, b) => b.s - a.s)[0];
+        return res.status(409).json({ mismatch: true, other: best ? A.PLANTS[best.x].name : null, otherId: best ? best.x : null,
+          error: `Este checador no parece de ${A.PLANTS[pl].name}: solo ${Math.round(here * 100)}% de sus ${people.length} personas está en la lista de ${A.PLANTS[pl].name}.${best ? ` Coincide con ${A.PLANTS[best.x].name} (${Math.round(best.s * 100)}%).` : ''} No se guardó nada.` });
+      }
       for (const mon of mons) writeJ(path.join(dir(pl, 'weeks'), mon + '.json'), { monday: mon, uploadedAt: at, by: who(req), file: req.file.originalname, people: weeks[mon] });
       // a file downloaded Monday morning also carries a few punches of the new week: that week is not "the" week of
       // the file (Vero, Dec 2 2026: 48_MONCLOVA had 23–29 Nov plus Monday 30/11 until 9 a.m.)
@@ -131,7 +142,9 @@ module.exports = function (app, { DATA_DIR, checador, vacaciones }) {
       const full = mons.filter(m => punchDays(m) >= 2);
       const ro = roster(pl), latest = full.length ? full[full.length - 1] : mons[mons.length - 1];
       const changes = { added: [], removed: [] };
-      if (!ro.week || latest >= ro.week) {
+      // forced (they confirmed it is this plant's file): it becomes the list even if it is an older week, so a list
+      // replaced by another plant's file can be put back with the right file
+      if (!ro.week || latest >= ro.week || (force && here != null && here < 0.3)) {
         const nu = {};
         for (const p of Object.values(weeks[latest])) nu[p.id] = { id: p.id, ids: p.ids, name: p.name, turno: p.turno, horario: p.horario, rest: A.restPattern(p) };
         if (ro.week) changes.added = Object.keys(nu).filter(id => !ro.people[id]).map(id => nu[id].name);
